@@ -19,6 +19,7 @@ This file is the single place that says what the current version is, what each v
 | Item | State |
 | --- | --- |
 | Documents | Done. PRD, SRS, system design, and design guide are written and checked against each other. |
+| Working rules | `AGENTS.md` defines the invariants, build commands, code rules, security rules, and owner decisions. |
 | Build tools | Installed in `~/tools`: Go, JDK 17, Android SDK with NDK. See §5. |
 | v0.1.0 M0 spike | **In progress.** |
 | Next version | v0.2.0, started only when every M0 question in §3 has a measured answer. |
