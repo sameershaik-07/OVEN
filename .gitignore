@@ -1,0 +1,16 @@
+# Gradle and build output
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+
+# Built native core. It is rebuilt with the M0 build steps and is too large for git.
+app/libs/*.aar
+
+# Logs and measurements from the spike
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
