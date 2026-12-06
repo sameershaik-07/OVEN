@@ -6,7 +6,10 @@ local.properties
 *.iml
 
 # Built native core. It is rebuilt with the M0 build steps and is too large for git.
-app/libs/*.aar
+app/libs/libbox.aar
+app/libs/libbox-sources.jar
+spike/m0/results/*.aar
+spike/m0/results/libbox*/
 
 # Logs and measurements from the spike
 *.log

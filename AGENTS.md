@@ -58,7 +58,7 @@ There is no production app module yet. The only work in scope is the M0 spike: r
 
 ### Tunnels and isolation
 
-1. **One tunnel per tab (ADR-003).** Each tab has its own `BoxService`. If M0 proves that several instances cannot run in one process, adopt the single-instance fallback in SRS-12 deliberately; never silently share a tunnel.
+1. **One tunnel per tab (ADR-003).** Each tab has its own `CommandServer` instance. If device testing proves that several instances cannot run in one process, adopt the single-instance fallback in SRS-12 deliberately; never silently share a tunnel.
 2. **Loopback only (SEC-01).** Each instance binds `127.0.0.1` on port `10000 + K`, for K = 1 to 20. `0.0.0.0`, `::`, and empty listen addresses are rejected by the configuration generator and by a unit test.
 3. **No direct path.** Generated configurations contain the tab's outbound and a final `block-all` outbound. They never contain a `direct` outbound.
 4. **Fail closed (SEC-02).** Any tunnel, DNS, or SOCKS failure sets the tab to `FAILED_CLOSED`. That tab refuses every later request without any network call until the user taps Retry or Re-roll. No retry may bypass the proxy.
@@ -148,26 +148,27 @@ JDK 25 is the login default in this workspace. Gradle and `sdkmanager` must run 
 
 ### Native core (M0)
 
-Follow SRS-01. Run this from a sing-box **v1.14.8** checkout, with `REPO` pointing at this repository:
+Follow SRS-01. Run this from a sing-box **v1.14.8** checkout that has the cache-file patch applied, with `REPO` pointing at this repository:
 
 ```bash
 export REPO="/home/sameer/Music/Adsterra automation/automate"
 mkdir -p "$REPO/app/libs"
 
+# Apply spike/m0/patches/cache-file.patch first; see SRS-01.
 gomobile bind -v \
   -target android/arm64 -androidapi 28 \
   -javapkg=io.nekohasekai -libname=box \
   -trimpath -buildvcs=false \
   -ldflags "-s -w -checklinkname=0" \
-  -tags "with_wireguard,badlinkname,tfogo_checklinkname0" \
+  -tags "with_wireguard,with_gvisor,badlinkname,tfogo_checklinkname0" \
   -o "$REPO/app/libs/libbox.aar" ./experimental/libbox
 ```
 
 If this command disagrees with SRS-01, SRS-01 wins. Then:
 
-- Validate every generated sing-box configuration with `sing-box check`. The template is SRS §6.3.
+- Validate every generated sing-box configuration with `sing-box check`. The template is SRS §6.3. WireGuard is an `endpoint`, and the check must use a gVisor build.
 - Check 16 KB page alignment with Android's `check_elf_alignment.sh` on the built `.so`, as SRS-01 requires.
-- Record the `.aar` size and the `.so` size in `currentversion.md` §6.
+- Record the `.aar` size, the `.so` size, and the SHA-256 in `currentversion.md` §6.
 
 ### Android build (once the Gradle project exists)
 

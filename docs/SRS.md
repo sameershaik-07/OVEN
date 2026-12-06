@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Document version | 3.3 |
-| Supersedes | 3.2 (which superseded 3.1 and 3.0) |
+| Document version | 3.4 |
+| Supersedes | 3.3 (which superseded 3.2, 3.1, and 3.0) |
 | Date | 2026-12-06 |
-| Companion documents | `docs/PRD.md` (PRD v3.3), `docs/SYSTEM_DESIGN.md` (System Design v1.2), `DESIGN.md` (visual style) |
+| Companion documents | `docs/PRD.md` (PRD v3.4), `docs/SYSTEM_DESIGN.md` (System Design v1.3), `DESIGN.md` (visual style) |
 | Baseline | Android minSdk 28, targetSdk 35, arm64-v8a, Kotlin, Jetpack Compose, OkHttp 5.x, androidx.webkit 1.9+, sing-box 1.14.x (`libbox.aar`) |
 
 Requirement keywords: **MUST**, **SHOULD**, **MAY** have their usual meanings. Requirement IDs from v3.0 are unchanged. New IDs continue the numbering. Items marked **[M0]** must be confirmed by the technical spike before the dependent code is written.
@@ -58,13 +58,14 @@ Request lifecycle for one tab:
 | --- | --- | --- |
 | ADR-001 | Every tab request goes through OkHttp. WebView's own network stack is never allowed to connect. | WebView's network stack cannot be given a per-tab proxy. |
 | ADR-002 | Hostnames are passed to the proxy unresolved. OkHttp already does this for SOCKS proxies. | Prevents DNS lookups from the device. No custom DNS resolver is needed. |
-| ADR-003 | One sing-box instance per tab. Fallback in SRS-12. **[M0]** | `BoxService` has no per-outbound switch. Separate instances let one tab re-roll without touching others. |
+| ADR-003 | One sing-box instance per tab. Fallback in SRS-12. **[M0 host: pass, device pending]** | `CommandServer` has no per-outbound switch. Separate instances let one tab re-roll without touching others. M0 found and fixed a shared cache-file lock. |
 | ADR-004 | Isolation scripts are injected at document start with `WebViewCompat.addDocumentStartJavaScript`. | `onPageStarted` runs after page scripts may have started. |
 | ADR-005 | Native WebView storage is switched off and replaced with in-memory shims. | All WebViews in an app share one on-disk profile. |
 | ADR-006 | Build `libbox.aar` for arm64 only, without optional feature tags. | Size. |
 | ADR-007 | Credentials are encrypted per database field with Android Keystore. | Smaller than SQLCipher. |
 | ADR-008 | Every WebView stays attached, laid out, and visible for the whole session. | A hidden WebView is treated as a background page and slowed down. Pages must keep running (FR-16). |
 | ADR-009 | WebViews keep one layout size and are drawn scaled into grid cells. | Changing the layout size makes pages reflow. |
+| ADR-010 | Carry one local patch to the pinned sing-box core: do not enable the cache file only because `PlatformLogWriter` is set. | Without it, only one libbox instance per process can start (SRS-01, SRS-12). It also stops state being written to disk. The patch must be rebased when the core is upgraded. |
 
 ---
 
@@ -74,20 +75,23 @@ Request lifecycle for one tab:
 
 sing-box MUST be compiled into `libbox.aar` with gomobile bind.
 
-v3.0 said the tags exclude unused protocols. That is only partly true. Build tags switch off optional features (QUIC, uTLS, gVisor TUN, Tailscale, Clash API). Core protocols such as Shadowsocks, VMess, VLESS, and Trojan are always compiled in.
+v3.0 said the tags exclude unused protocols. That is only partly true. Build tags switch off optional features (QUIC, uTLS, Tailscale, Clash API). Core protocols such as Shadowsocks, VMess, VLESS, and Trojan are always compiled in.
+
+v3.3 assumed `with_gvisor` was only needed for TUN. M0 measured that this is wrong for WireGuard. sing-box 1.14.8 removed the WireGuard outbound; WireGuard is now an `endpoint`, and its userspace device needs gVisor. Without `with_gvisor`, the endpoint fails at startup with `gVisor is not included in this build`. The system interface needs root or `VpnService`, which ADR-003 forbids. `with_gvisor` is therefore mandatory even though the app never opens a TUN device.
 
 The build MUST:
 
 - Pin one sing-box release. Current stable at time of writing: v1.14.8.
 - Use the Go version required by that release and JDK 17.
 - Keep the tags that upstream requires for the release to link (`badlinkname`, `tfogo_checklinkname0` for 1.14.x).
-- Add `with_wireguard`.
-- Omit `with_quic`, `with_gvisor`, `with_utls`, `with_clash_api`, `with_tailscale`, `with_naive_outbound`, `with_openvpn`, `with_openconnect`, `with_usbip`, `with_acme`, `with_dhcp`.
+- Add `with_wireguard` and `with_gvisor`.
+- Omit `with_quic`, `with_utls`, `with_clash_api`, `with_tailscale`, `with_naive_outbound`, `with_openvpn`, `with_openconnect`, `with_usbip`, `with_acme`, `with_dhcp`.
+- Include the local cache-file patch in this section.
 - Use `-trimpath` and `-ldflags "-s -w"`.
 - Build `-target android/arm64` only.
-- Produce 16 KB page-aligned native libraries, which Google Play requires for apps targeting Android 15. Check with the Android `check_elf_alignment.sh` script. If alignment is 4 KB, add `-extldflags=-Wl,-z,max-page-size=16384`. **[M0]**
+- Produce 16 KB page-aligned native libraries, which Google Play requires for apps targeting Android 15. Check with the Android `check_elf_alignment.sh` script or `llvm-readelf -l` (every `LOAD` segment must have `Align 0x4000` or larger). **[M0: pass]**
 
-Starting point, adapted from upstream `cmd/internal/build_libbox/main.go`:
+Starting point, measured at M0:
 
 ```bash
 gomobile bind -v \
@@ -95,21 +99,52 @@ gomobile bind -v \
   -javapkg=io.nekohasekai -libname=box \
   -trimpath -buildvcs=false \
   -ldflags "-s -w -checklinkname=0" \
-  -tags "with_wireguard,badlinkname,tfogo_checklinkname0" \
+  -tags "with_wireguard,with_gvisor,badlinkname,tfogo_checklinkname0" \
   -o app/libs/libbox.aar ./experimental/libbox
 ```
 
-To confirm at M0: **[M0]**
+#### Local cache-file patch (required)
 
-- `with_wireguard` without `with_gvisor` links and passes traffic.
-- Actual `.so` size. The estimate is 12–16 MB, which gives an 18–25 MB APK.
-- Whether several `BoxService` instances run in one process (ADR-003).
+sing-box enables its cache file whenever `PlatformLogWriter` is set, and libbox's `CommandServer` always sets it. Every instance then opens the same `BasePath/cache.db`. M0 measured the result: the first instance starts, and every later instance fails after about 9.5 s with `initialize cache-file: timeout`. The cache file also persists DNS and selector state to disk, which AC-7 forbids.
 
-The app MUST implement libbox's `PlatformInterface` (Java package `io.nekohasekai.libbox`). The implementation is a no-op: `openTun` throws `UnsupportedOperationException`, interface lookup and log writing are the only working methods.
+The build MUST change this condition in `box.go`:
+
+```go
+// before
+if experimentalOptions.CacheFile != nil && experimentalOptions.CacheFile.Enabled || options.PlatformLogWriter != nil {
+// after
+if experimentalOptions.CacheFile != nil && experimentalOptions.CacheFile.Enabled {
+```
+
+and every generated configuration MUST contain:
+
+```json
+"experimental": { "cache_file": { "enabled": false } }
+```
+
+With the patch, M0 measured ten instances in one process: each started in 5–10 ms, all ten requests used different loopback source addresses, no `cache.db` was created, and closing all ten took 29 ms. This is a local patch to the pinned core (ADR-010); it MUST be kept as a named patch file at `spike/m0/patches/cache-file.patch` and re-applied whenever the core is rebuilt or upgraded.
+
+M0 measured on the arm64 build:
+
+- `libbox.aar`: **19 MB** with gVisor and the patch (14 MB without gVisor), SHA-256 `340856d4a43e30e3ba9565665ded3cd3024d5c608ee645b2d4619402005fbef9`.
+- `libbox.so`: **58,081,224 bytes** (55.4 MiB) on disk, ELF `LOAD` alignment `0x4000`.
+- Release APK, arm64 only, R8 on, native libraries compressed (`useLegacyPackaging = true`): **19,039,498 bytes (19.04 MB)**. The `.so` deflates to 18,460,999 bytes. This meets KPI-1 and its 20 MB stretch target. With uncompressed native libraries the same APK is 58.7 MB, so the release build MUST use compressed native libraries.
+- Install footprint: Android extracts the compressed library, so the installed app uses about 58 MB for `libbox.so` in addition to the APK. KPI-1 measures the APK, not the install.
+
+M0 measured on the host libbox build (linux/amd64, same source and tags):
+
+- `cache.db`: absent after the patch.
+- Ten instances in one process: yes, after the patch.
+- WireGuard endpoint: starts when gVisor is present; fails without it.
+- Device confirmation of the last three items is still pending.
+
+The app MUST implement libbox's `PlatformInterface` (Java package `io.nekohasekai.libbox`). The implementation is a no-op: `openTun` throws `UnsupportedOperationException`, and only interface and notification methods that sing-box actually calls are implemented.
 
 ### SRS-02 Loopback listeners
 
-Each tab's instance is created from a JSON string held in memory. `NewService(configContent, platformInterface)` takes the configuration as a string, so no configuration file is written.
+Each tab's instance is created from a JSON string held in memory. libbox 1.14.8 has no `NewService` or `BoxService` class; the API is `Libbox.newCommandServer(handler, platform)` followed by `CommandServer.startOrReloadService(configContent, overrideOptions)`. The configuration is passed as a string.
+
+`startOrReloadService` writes the full configuration, including credentials, to `<BasePath>/configuration.json` **before** it starts the instance, and it writes the file even when the start then fails. M0 measured this with a WireGuard private key: the file contained the key after a failed start. The app MUST prevent that write. The spike uses a `/dev/null` symlink for `configuration.json`, `CrashReport-<source>.log`, and `PlatformMetadata-<source>.json`; production MUST use the same guard or patch libbox so those writes do not happen. A test MUST assert that no file under the app's data directory contains a private key, before and after a failed start (SEC-03, AC-7).
 
 Each instance MUST contain exactly one inbound:
 
@@ -125,8 +160,10 @@ The instance MUST contain the tab's outbound, one route rule, and a block outbou
 
 ```json
 {
+  "endpoints": [
+    { "type": "wireguard", "tag": "out-tab-3", "...": "parsed from the .conf" }
+  ],
   "outbounds": [
-    { "type": "wireguard", "tag": "out-tab-3", "...": "parsed from the .conf" },
     { "type": "block", "tag": "block-all" }
   ],
   "route": {
@@ -136,17 +173,21 @@ The instance MUST contain the tab's outbound, one route rule, and a block outbou
 }
 ```
 
+WireGuard is an `endpoint` in 1.14.8, not an outbound. SOCKS5 and HTTP outbounds stay in `outbounds[]`. A route rule may target an outbound tag or an endpoint tag.
+
 The configuration MUST NOT contain a `direct` outbound. If the route rule ever fails to match, traffic is blocked.
 
 Outbound mapping:
 
-| Protocol | sing-box outbound |
+| Protocol | sing-box form |
 | --- | --- |
-| WireGuard | `type: "wireguard"` with `server`, `server_port`, `local_address`, `private_key`, `peer_public_key`, optional `pre_shared_key`, `reserved`, `mtu` |
-| SOCKS5 | `type: "socks"`, `version: "5"`, `server`, `server_port`, optional `username`, `password` |
-| HTTP/HTTPS | `type: "http"`, `server`, `server_port`, optional `username`, `password`, `tls.enabled` for HTTPS proxies |
+| WireGuard | `endpoint` with `type: "wireguard"`, `address`, `private_key`, `peers[]` (`address`, `port`, `public_key`, optional `pre_shared_key`, `allowed_ips`), optional `mtu`. Requires `with_gvisor`. |
+| SOCKS5 | `outbound` `type: "socks"`, `version: "5"`, `server`, `server_port`, optional `username`, `password` |
+| HTTP/HTTPS | `outbound` `type: "http"`, `server`, `server_port`, optional `username`, `password`, `tls.enabled` for HTTPS proxies |
 
-The full template is in §5.3. It MUST be validated with `sing-box check` at M0. **[M0]**
+For a WireGuard tab, `peers[0].allowed_ips` MUST contain `0.0.0.0/0` and `::/0`. That forces every destination through the peer; a destination outside the server's own routes fails closed instead of taking another path.
+
+The full template is in §6.3. It MUST be validated with `sing-box check` at M0. **[M0: corrected template passes; the v3.3 template fails]**
 
 ### SRS-04 DNS resolution (revised)
 
@@ -165,15 +206,15 @@ The local resolver MUST be used only to resolve the address of the proxy or VPN 
 
 ### SRS-12 Tunnel lifecycle and re-roll (new)
 
-A tunnel is one `BoxService` instance plus its port.
+A tunnel is one `CommandServer` instance plus its port.
 
-- `start(tab)`: build JSON, check port, `NewService`, `Start`. Target: under 300 ms.
-- `close(tab)`: `Close`. MUST run on the tunnel executor, never on the main thread.
-- `reRoll(tab, server)`: open the tab's circuit (SRS §6 SEC-02), close the old instance, start a new instance on the same port with the new outbound, run the tunnel probe, close the circuit. Target: under 2 s. Other tabs' instances are not touched.
+- `start(tab)`: build JSON, check the port, `Libbox.newCommandServer(handler, platform)`, `CommandServer.startOrReloadService(config, override)`. Target: under 300 ms on device. M0 host: 5–10 ms per instance after warm-up.
+- `close(tab)`: `closeService()` then `close()`. MUST run on the tunnel executor, never on the main thread.
+- `reRoll(tab, server)`: open the tab's circuit (SRS §7 SEC-02), close the old instance, start a new instance on the same port with the new outbound, run the tunnel probe, close the circuit. Target: under 2 s. Other tabs' instances are not touched.
 
-`libbox.BoxService.close()` calls `os.Exit(1)` if closing takes longer than its internal fatal-stop timeout. This is upstream behaviour and cannot be changed. It is recorded as a known risk.
+`CommandServer.closeService()` has no internal timeout in 1.14.8. M0 closed ten instances in 29 ms and the process did not exit. A hung close would block the tunnel executor; the executor MUST apply its own timeout and mark that tab failed.
 
-**Fallback if M0 shows that several instances cannot run in one process:** one instance for all tabs. Each tab gets a `selector` outbound containing every server, and the app switches the selector through the Clash API on `127.0.0.1` with a mandatory secret. This requires the `with_clash_api` tag and adds an HTTP listener on the device. If that is also rejected, re-roll restarts the single instance, which resets every tab's connections. **[M0]**
+**Fallback if device testing shows that several instances cannot run in one process:** one instance for all tabs. Each tab gets a `selector` outbound containing every server, and the app switches the selector through the Clash API on `127.0.0.1` with a mandatory secret. This requires the `with_clash_api` tag and adds an HTTP listener on the device. If that is also rejected, re-roll restarts the single instance, which resets every tab's connections. The M0 cache-file blocker is fixed by the patch in SRS-01, so this fallback is not expected to be needed. **[M0: not needed on host; device confirmation pending]**
 
 ### SRS-13 Pool health check (new; implements FR-02)
 
@@ -492,7 +533,7 @@ enum class ConnectionState { INITIALIZING, CONNECTED, FAILED_CLOSED }
 class TunnelHandle(
     val port: Int,                  // 10001 … 10020
     val serverId: Long,
-    val service: BoxService         // io.nekohasekai.libbox.BoxService
+    val server: CommandServer       // io.nekohasekai.libbox.CommandServer
 )
 
 class TabSession(
@@ -521,6 +562,7 @@ The full class, including the WebView reference, is in System Design §5.2.
 ```json
 {
   "log": { "level": "warn" },
+  "experimental": { "cache_file": { "enabled": false } },
   "dns": {
     "servers": [
       { "type": "udp", "tag": "dns-tunnel", "server": "<DNS from .conf>", "detour": "out-tab-3" },
@@ -533,12 +575,17 @@ The full class, including the WebView reference, is in System Design §5.2.
   "inbounds": [
     { "type": "socks", "tag": "in-tab-3", "listen": "127.0.0.1", "listen_port": 10003 }
   ],
-  "outbounds": [
+  "endpoints": [
     { "type": "wireguard", "tag": "out-tab-3",
-      "server": "<endpoint IP>", "server_port": 51820,
-      "local_address": ["<Address>/32"], "private_key": "<PrivateKey>",
-      "peer_public_key": "<PublicKey>", "pre_shared_key": "<PresharedKey>",
-      "mtu": 1280 },
+      "address": ["<Address>/32"], "private_key": "<PrivateKey>",
+      "peers": [
+        { "address": "<endpoint IP or host>", "port": 51820,
+          "public_key": "<PublicKey>", "pre_shared_key": "<PresharedKey>",
+          "allowed_ips": ["0.0.0.0/0", "::/0"] }
+      ],
+      "mtu": 1280 }
+  ],
+  "outbounds": [
     { "type": "block", "tag": "block-all" }
   ],
   "route": {
@@ -550,9 +597,9 @@ The full class, including the WebView reference, is in System Design §5.2.
 }
 ```
 
-`dns-local` exists only so the WireGuard server's hostname can be resolved when the endpoint is not an IP address. It MUST NOT be the resolver for destination hostnames. For SOCKS5 and HTTP outbounds, the `dns` section is omitted: the destination hostname travels unresolved to the remote proxy.
+`dns-local` exists only so the WireGuard server's hostname can be resolved when the peer address is not an IP address. It MUST NOT be the resolver for destination hostnames. For SOCKS5 and HTTP outbounds, the `dns` section is omitted: the destination hostname travels unresolved to the remote proxy.
 
-The template uses the sing-box 1.12+ configuration format (`type`-based DNS servers, `action`-based rules). It MUST be validated at M0. **[M0]**
+The template uses the sing-box 1.14.8 schema: WireGuard is an `endpoint`, not an outbound, and `peers` carries the server address and keys. The v3.3 template used the removed outbound form and failed `sing-box check` with `unknown field "server"`. The corrected template passes `sing-box check` and starts on the host libbox build with `with_gvisor`; the arm64 device check is still pending. **[M0: host pass]**
 
 ---
 
@@ -579,7 +626,7 @@ Every local port MUST bind to `127.0.0.1`. `0.0.0.0`, `::`, and empty listen add
 | 1 | Set every tab to `FAILED_CLOSED`. | Immediate |
 | 2 | `stopLoading()` and `removeJavascriptInterface()` on every WebView. | 100 ms |
 | 3 | Clear every `MemoryCookieJar` and `MemoryStorage`. | 100 ms |
-| 4 | Close every tunnel (`BoxService.close()`). | 300 ms |
+| 4 | Close every tunnel (`CommandServer.closeService()` then `close()`). | 300 ms |
 | 5 | `connectionPool.evictAll()` and shut down the OkHttp dispatcher executors. | With step 4 |
 | 6 | `webView.destroy()` on the main thread. | 2 s |
 | 7 | `CookieManager.removeAllCookies`, `WebStorage.deleteAllData`, `WebView.clearCache(true)`. | With step 6 |
@@ -621,7 +668,7 @@ Private keys, passwords, preshared keys, full outbound JSON, and cookie values M
 | --- | --- |
 | WebView creation, lifecycle, JavaScript injection calls | Main |
 | `shouldInterceptRequest` and OkHttp execution | WebView's intercept threads. Never the main thread. |
-| `BoxService` start and close | Single-thread "tunnel" executor |
+| `CommandServer` start and close | Single-thread "tunnel" executor |
 | Health checks | Bounded pool of 6 |
 | Room and Keystore operations | `Dispatchers.IO` |
 
@@ -675,12 +722,12 @@ See SRS-06 for L-1 to L-5. Additional:
 | ID | Limitation |
 | --- | --- |
 | L-6 | Java cannot guarantee that cleared secrets are overwritten in memory. Erasure is best-effort. |
-| L-7 | `BoxService.close()` can exit the process if it hangs. Upstream behaviour. |
+| L-7 | `CommandServer.closeService()` has no internal timeout. A hung close blocks the tunnel executor; the app applies its own timeout. It did not exit the process in M0. |
 | L-8 | The proxy server's hostname is resolved by the local network when the server address is a domain. |
 
 ---
 
-## Appendix A. Research findings behind v3.1 to v3.3
+## Appendix A. Research findings behind v3.1 to v3.4
 
 | Finding | Source | Effect |
 | --- | --- | --- |
@@ -693,9 +740,12 @@ See SRS-06 for L-1 to L-5. Additional:
 | Service-worker requests bypass `WebViewClient.shouldInterceptRequest`. | Android `ServiceWorkerController` reference; Stack Overflow reports | SRS-07 and SRS-15. |
 | `WebViewCompat.addDocumentStartJavaScript` runs before page scripts, in frames matching origin rules (androidx.webkit 1.9.0). | Android `WebViewCompat` reference | ADR-004. |
 | `WebViewCompat.addWebMessageListener` reports the caller's origin and frame. | Android `WebViewCompat` reference | SRS-14. |
-| `libbox.NewService(configContent string, platformInterface)` builds the service from a string. `BoxService` exposes `Start` and `Close` only. | sing-box `experimental/libbox/service.go` | SRS-02 and SRS-12. |
+| `libbox.NewCommandServer(handler, platform)` creates a per-tab instance. `startOrReloadService(config string, override)` starts it from a string, `closeService()` stops it, `close()` releases the server. The full config is written to `BasePath/configuration.json` first, even if the start fails. | sing-box `experimental/libbox/command_server.go`, `log.go`; M0 harness | SRS-01, SRS-02, SRS-12. |
+| sing-box enables `cache.db` whenever `PlatformLogWriter` is set; libbox always sets it. A second instance in the same process waits ~9.5 s for the bbolt lock and then fails with `initialize cache-file: timeout`. | M0 host harness against libbox 1.14.8 | SRS-01 cache-file patch; ADR-003. |
+| WireGuard is an `endpoint` in 1.14.8, not an outbound, and needs `with_gvisor`. Without gVisor the endpoint fails with `gVisor is not included in this build`. | sing-box `option/wireguard.go`, `docs/configuration/endpoint/wireguard.md`; `sing-box check` | SRS-01, SRS-03, §6.3. |
+| OkHttp 5.5.1 requires compileSdk 37 and 5.4.0 requires 36. With the fixed compileSdk 35, the newest usable release is 5.3.2. | Maven `aar-metadata.properties` for okhttp-android | §10 dependency pin. |
 | Selector outbounds "can only be controlled through the Clash API". | sing-box Selector documentation | SRS-12 fallback. |
-| Upstream `libbox` builds use tags `with_gvisor`, `with_quic`, `with_wireguard`, `with_utls`, `with_clash_api`, `with_tailscale`, and others. `with_gvisor` is required only for TUN stacks. | sing-box `cmd/internal/build_libbox/main.go`; "Build from source" documentation | SRS-01. |
+| Upstream `libbox` builds use tags `with_gvisor`, `with_quic`, `with_wireguard`, `with_utls`, `with_clash_api`, `with_tailscale`, and others. v3.3 said `with_gvisor` is required only for TUN stacks; M0 showed WireGuard endpoints need it too. | sing-box `cmd/internal/build_libbox/main.go`; "Build from source" documentation; M0 check | SRS-01. |
 | Official `SFA-1.14.8-arm64-v8a.apk` is 37.1 MB. Community `libbox.aar` builds with all targets are 85–97 MB. | sing-box GitHub releases; `singbox-android/libbox` and `pub.dev` package notes | KPI-1 revised. |
 | sing-box DNS rules can match on `inbound`; DNS servers accept `detour`; 1.12+ uses `type`-based servers and `action`-based rules. | sing-box DNS, DNS rule, DNS server, and listen documentation | §6.3 template. |
 | Google Play requires 16 KB page-size support for new apps and updates targeting Android 15+. | Android Developers Blog, May 2025 | SRS-01. |

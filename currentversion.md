@@ -5,9 +5,9 @@
 | Repository | `sameershaik-07/OVEN` on GitHub |
 | Current version | **v0.1.0 — M0 technical spike (in progress)** |
 | Last updated | 2026-12-06 |
-| Requirements | `docs/PRD.md` (PRD v3.3) |
-| Specifications | `docs/SRS.md` (SRS v3.3) |
-| Architecture | `docs/SYSTEM_DESIGN.md` (System Design v1.2) |
+| Requirements | `docs/PRD.md` (PRD v3.4) |
+| Specifications | `docs/SRS.md` (SRS v3.4) |
+| Architecture | `docs/SYSTEM_DESIGN.md` (System Design v1.3) |
 | Visual style | `DESIGN.md` |
 
 This file is the single place that says what the current version is, what each version contains, and when a version is finished. It is updated at the start and at the end of every version.
@@ -21,7 +21,7 @@ This file is the single place that says what the current version is, what each v
 | Documents | Done. PRD, SRS, system design, and design guide are written and checked against each other. |
 | Working rules | `AGENTS.md` defines the invariants, build commands, code rules, security rules, and owner decisions. |
 | Build tools | Installed in `~/tools`: Go, JDK 17, Android SDK with NDK. See §5. |
-| v0.1.0 M0 spike | **In progress.** |
+| v0.1.0 M0 spike | **In progress. Questions 1–5 are answered from host builds. Questions 6–12 need an Android 14+ phone and about 10 real servers.** |
 | Next version | v0.2.0, started only when every M0 question in §3 has a measured answer. |
 
 ---
@@ -169,11 +169,11 @@ Filled in during v0.1.0. One row per question in §3.2.
 
 | # | Question | Result | Measured on | Change made to the documents |
 | --- | --- | --- | --- | --- |
-| 1 | Library size | Not measured yet | | |
-| 2 | `with_wireguard` without `with_gvisor` | Not tested yet | | |
-| 3 | 16 KB page alignment | Not tested yet | | |
-| 4 | Several instances in one process | Not tested yet | | |
-| 5 | Configuration template passes `sing-box check` | Not tested yet | | |
+| 1 | Library size | **`libbox.aar` 19 MB; `libbox.so` 58,081,224 bytes. Release APK 19,039,498 bytes (19.04 MB) with compressed native libraries, R8, arm64 only.** Uncompressed native libraries give a 58.7 MB APK. | Host build (Go 1.26.11, NDK 28.2, gomobile 0.1.13), `llvm-readelf`, Gradle 8.14.6 | KPI-1 met, including the 20 MB stretch; SRS-01 packaging rule; SYSTEM_DESIGN §16 |
+| 2 | `with_wireguard` without `with_gvisor` | **Builds, but WireGuard cannot start.** The endpoint fails with `create WireGuard device: gVisor is not included in this build`. `with_gvisor` is mandatory. | Host, sing-box v1.14.8, Go 1.26.11 | SRS-01 tags and rationale; SRS §6.3; SYSTEM_DESIGN §16 |
+| 3 | 16 KB page alignment | **Pass.** Every ELF `LOAD` segment has `Align 0x4000`; `zipalign -c -P 16 4` passes for the uncompressed `.so`. | `llvm-readelf -l`, Android `zipalign` | SRS-01 confirmed |
+| 4 | Several instances in one process | **Pass on host after the cache-file patch.** Ten instances started in 5–10 ms each and sent ten requests from ten distinct loopback source addresses; closing all ten took 29 ms. Without the patch only the first instance starts; the rest fail after ~9.5 s with `initialize cache-file: timeout`. Device run still pending. | Host harness against libbox 1.14.8, linux/amd64 | SRS-01 local patch; SRS-12; ADR-003; SYSTEM_DESIGN §5.3, §16 |
+| 5 | Configuration template passes `sing-box check` | **Pass after correction.** The v3.3 WireGuard outbound is rejected with `unknown field "server"`. The 1.14.8 form is an `endpoint` with `peers[]`; it passes `sing-box check` and starts on the host libbox build with gVisor. SOCKS and block-only configs pass. The on-device check is pending. | `sing-box check` (host, with gVisor), host libbox harness | SRS-03 and SRS §6.3 template replaced |
 | 6 | Memory per WebView | Not measured yet | | |
 | 7 | Animation in a covered WebView | Not tested yet | | |
 | 8 | Memory cost of the scaled grid | Not measured yet | | |
@@ -182,6 +182,19 @@ Filled in during v0.1.0. One row per question in §3.2.
 | 11 | Background service on Android 14 and later | Not tested yet | | |
 | 12 | Safe Browsing network requests | Not tested yet | | |
 
+### 6.1 Other measured findings
+
+These do not map to a numbered question but change the documents.
+
+| Finding | Result | Evidence | Change made |
+| --- | --- | --- | --- |
+| libbox service API | 1.14.8 has no `BoxService`. The per-tunnel API is `Libbox.newCommandServer(handler, platform)`, `startOrReloadService(config, override)`, `closeService()`, `close()`. `CommandServer.Start()` is not needed and opens a Unix socket. | AAR class list, `experimental/libbox` source | SRS-02, SRS-12, SYSTEM_DESIGN §5.3, AGENTS §4 |
+| Credentials written to disk | `startOrReloadService` writes the full config, including the WireGuard private key, to `BasePath/configuration.json` before starting, even when the start fails. The spike also found `CrashReport-<source>.log` and `PlatformMetadata-<source>.json` writes. | Host harness: `snapshot.bytes=677`, `snapshot.has_private_key=true` after a failed start | SEC-03, AC-7, SRS-02; spike redirects all three paths to `/dev/null` |
+| Shared cache file | libbox always sets `PlatformLogWriter`, which made sing-box open `BasePath/cache.db`; the first instance held the bbolt lock and later instances failed after ~9.5 s with `initialize cache-file: timeout`. | Host harness, unpatched core | Local patch in `spike/m0/patches/cache-file.patch`; SRS-01; all configs set `cache_file.enabled=false` |
+| Ten instances after the patch | Ten started in 5–10 ms, ten probes returned `127.0.0.2` … `127.0.0.11`, no `cache.db`, close took 29 ms. | `spike/m0/results/host-libboxcheck.jsonl` | ADR-003 confirmed on host; device run pending |
+| Fail-closed routing | A tab whose SOCKS outbound points at a closed port returns `connection refused` through the tunnel; no direct fallback. A config with no route rule ends at `block-all`. | Host harness `dead.probe_error` | SEC-02 confirmed at the core level; app-level state still needs the device test |
+| OkHttp version | 5.5.1 needs compileSdk 37; 5.4.0 needs 36. compileSdk 35 caps the project at 5.3.2. | `aar-metadata.properties` in each release | SRS Appendix A; `spike/m0/app/build.gradle.kts` |
+
 ---
 
 ## 7. Version history
@@ -189,3 +202,4 @@ Filled in during v0.1.0. One row per question in §3.2.
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-06 | v0.1.0 | Started. Documents written (PRD 3.3, SRS 3.3, system design 1.2, design guide). Build tools installed. |
+| 2026-12-06 | v0.1.0 | Built the arm64 core with gVisor and the cache-file patch. Measured AAR, `.so`, and release APK. Confirmed ten instances in one process and the corrected WireGuard endpoint. Documents moved to PRD 3.4, SRS 3.4, system design 1.3. |

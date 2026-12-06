@@ -5,11 +5,11 @@
 | Product name | LiteTunnel Multi-Tab Browser |
 | Platform | Android (minSdk 28 / Android 9.0, targetSdk 35 / Android 15, arm64-v8a) |
 | Architecture | Ultra-lightweight native Android (System WebView + OkHttp + stripped sing-box `libbox.aar`) |
-| Document version | 3.3 |
-| Supersedes | 3.1 and 3.2 (which superseded 3.0) |
+| Document version | 3.4 |
+| Supersedes | 3.3 (which superseded 3.1 and 3.2, which superseded 3.0) |
 | Date | 2026-12-06 |
-| Status | Ready for development. Three targets (APK size, RAM, battery) are provisional until the M0 spike measures them. |
-| Companion documents | `docs/SRS.md` (SRS v3.3), `docs/SYSTEM_DESIGN.md` (System Design v1.2), `DESIGN.md` (visual style) |
+| Status | Ready for development. The APK-size target is now backed by a measured core; the RAM and battery targets are provisional until device measurement. |
+| Companion documents | `docs/SRS.md` (SRS v3.4), `docs/SYSTEM_DESIGN.md` (System Design v1.3), `DESIGN.md` (visual style) |
 
 ---
 
@@ -22,7 +22,7 @@ v3.0 was reviewed against upstream sources before development starts. Every chan
 | APK size | < 15 MB, core "about 6 MB" | The official sing-box Android app (arm64, all features) is 37 MB. Full `libbox.aar` builds are 85–97 MB. No public build supports the "~6 MB core" figure. | Target raised to **≤ 25 MB**, stretch goal ≤ 20 MB, arm64-only. Measured in M0. |
 | Kill switch | "Abort all tab network requests if its tunnel drops" | WebView has network paths that request interception never sees: WebSocket, WebRTC, HTML form POST navigations, service workers. | New **FR-12 (P0)**: those paths must be blocked or fail closed. |
 | Background tab freezing | Pause JS timers per tab with `pauseTimers()` | `pauseTimers()` is global: it pauses every WebView in the app, not one tab. | FR-10 reworded. Mechanism in SRS-10. |
-| IP re-roll | Hot-swap one tab's tunnel | `BoxService` has no per-outbound switch. Selector outbounds can only be changed through the Clash API. | FR-08 kept. Per-tab tunnel instance specified in SRS-12. |
+| IP re-roll | Hot-swap one tab's tunnel | A libbox instance has no per-outbound switch. Selector outbounds can only be changed through the Clash API. | FR-08 kept. Per-tab tunnel instance specified in SRS-12. |
 | Pool health check | "TCP/UDP latency, 1500 ms timeout" | WireGuard does not answer TCP or UDP probes. Only an end-to-end request proves a tunnel works. | FR-02 redefined as an end-to-end check that also returns the exit IP. |
 | Unique servers | One unique server per tab gives one IP per tab | Two configs can share an exit IP (two peers on one WireGuard server). | FR-04 now warns when there are fewer distinct exit IPs than tabs. |
 | Launch speed | All 10 tunnels "loading pages within 2.5 s" | The 150 ms stagger alone takes 1.35 s before any handshake or page load. | KPI split into tunnel-ready time and page-load time. |
@@ -50,6 +50,17 @@ v3.3 adds one planned feature, to be built after the first release: automation a
 | --- | --- |
 | Website automation | **FR-19 (P2, planned)** adds two agents per tab: a planner that decides the next action, and an executor that carries it out on the page. The user names the site and the task. |
 | Risks | Two new risks about cost and about agents acting on the wrong element. |
+
+### What changed in v3.4
+
+v3.4 records what the M0 spike measured about the native core. No feature was added or removed.
+
+| Area | Change |
+| --- | --- |
+| WireGuard and gVisor | sing-box 1.14.8 no longer has a WireGuard outbound. WireGuard is an `endpoint`, and it needs the `with_gvisor` build tag even though LiteTunnel never opens a TUN device. SRS-01 and SRS §6.3 corrected. Host start confirmed; device confirmation pending. |
+| Core size | The arm64 core with gVisor and the local cache-file patch is 19 MB (14 MB without gVisor). KPI-1 stays at ≤ 25 MB for the release APK; the release measurement is recorded at M0. |
+| Per-tab instances | The core enables a shared cache database whenever libbox sets its platform log writer, so only the first instance in a process started. A local patch removes that database; ten instances then started in one process and served ten distinct source addresses. ADR-003 confirmed on the host, device confirmation pending. |
+| Credentials at rest | libbox writes the full configuration, including private keys, to `BasePath/configuration.json` before it starts an instance, even when startup fails. The app must block that write. SEC-03 and AC-7 extended. |
 
 ---
 
@@ -138,7 +149,7 @@ Priorities: P0 = must have for v1, P1 = should have, P2 = could have (deferred).
 
 | ID | Metric | Target | Status |
 | --- | --- | --- | --- |
-| KPI-1 | Release APK size (arm64-v8a) | ≤ 25 MB. Stretch: ≤ 20 MB. | Revised from 15 MB. Measured at M0. |
+| KPI-1 | Release APK size (arm64-v8a) | ≤ 25 MB. Stretch: ≤ 20 MB. | Measured at M0: **19.04 MB** with compressed native libraries (release, R8, arm64 only). Stretch met. Uncompressed native libraries give 58.7 MB and miss the target. |
 | KPI-2 | RAM with 10 tabs in Lite Mode | < 450 MB total PSS, counting the app process and the WebView renderer processes. No out-of-memory crashes on a 4 GB device. | At risk until measured at M2. See R-2. |
 | KPI-3 | Tunnel ready | Every tunnel passes a handshake within 2.5 s of Launch on a network with round-trip time ≤ 100 ms. | Revised. |
 | KPI-4 | Page load | Tab K sends its first page request within (150 ms × K) + 300 ms of Launch. | New. |

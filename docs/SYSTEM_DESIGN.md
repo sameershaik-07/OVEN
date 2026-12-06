@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| Document version | 1.2 |
+| Document version | 1.3 |
 | Date | 2026-12-06 |
-| Based on | PRD v3.3 (`docs/PRD.md`) and SRS v3.3 (`docs/SRS.md`). Visual style: `DESIGN.md` (Cal.com-inspired). |
+| Based on | PRD v3.4 (`docs/PRD.md`) and SRS v3.4 (`docs/SRS.md`). Visual style: `DESIGN.md` (Cal.com-inspired). |
 | Status | Proposed. Items marked **[M0]** depend on the technical spike. |
 
 This document explains how LiteTunnel is built. It does not add requirements. Where it gives a detail the SRS leaves open, the detail is a design choice and can be changed without touching the PRD.
@@ -35,7 +35,7 @@ Diagrams use Mermaid. They render on GitHub, GitLab, Obsidian, and VS Code with 
 | HTTP | OkHttp 5.x | SOCKS proxy support, streaming bodies, WebSockets later. |
 | Storage | Room | Server list only. |
 | Crypto | Android Keystore, AES-GCM | No extra library. |
-| Native core | sing-box 1.14.x as `libbox.aar` | WireGuard, SOCKS5, and HTTP outbounds. |
+| Native core | sing-box 1.14.x as `libbox.aar` | WireGuard endpoint plus SOCKS5 and HTTP outbounds. Built with `with_gvisor`; see SRS-01. |
 | QR | ZXing core | Under 1 MB. |
 
 Exact library versions are pinned when the project is created and recorded here.
@@ -103,7 +103,7 @@ flowchart TB
         TM[TunnelManager]
         CG[TunnelConfigGenerator]
         HC[HealthChecker]
-        LB[libbox BoxService 1..N]
+        LB[libbox CommandServer 1..N]
     end
     subgraph Data[data]
         SR[ServerRepository]
@@ -223,9 +223,9 @@ class TunnelManager(private val libbox: LibboxPlatform, private val executor: Ex
 }
 ```
 
-`start` does four things in order: check that the port is free, generate JSON, call `NewService`, call `Start`. If `Start` throws, the handle is discarded and the port is released.
+`start` does four things in order: check that the port is free, generate JSON, call `Libbox.newCommandServer`, call `startOrReloadService`. If the start throws, the handle is discarded and the port is released. libbox writes the full config to `BasePath/configuration.json` before starting; the app prevents that write (SRS-02).
 
-Each tunnel is one libbox `BoxService` with one SOCKS inbound and one outbound (SRS-02, SRS-03). The fallback for M0 is described in SRS-12. **[M0]**
+Each tunnel is one libbox `CommandServer` with one SOCKS inbound and one outbound or WireGuard endpoint (SRS-02, SRS-03). The core build includes the cache-file patch; without it, only the first instance in a process can start. The fallback for a device-only failure is described in SRS-12. **[M0 host: ten instances pass]**
 
 ### 5.4 TunnelConfigGenerator
 
@@ -401,7 +401,7 @@ sequenceDiagram
     S->>S: Shuffle servers, assign one per tab
     loop Tab k = 1..n (staggered, see 7.2)
         S->>T: start(port, server)
-        T->>X: NewService(json), Start()
+        T->>X: newCommandServer(json), startOrReloadService()
         S->>S: Probe exit-IP endpoint through port
         S->>S: state = CONNECTED
         S->>W: create(session)
@@ -461,9 +461,9 @@ sequenceDiagram
     S->>Tab: state = INITIALIZING, requests refused
     S->>S: Pick a random healthy server not used by another tab
     S->>T: close(old handle)
-    T->>X: Close()
+    T->>X: closeService(), close()
     S->>T: start(same port, new server)
-    T->>X: NewService(json), Start()
+    T->>X: newCommandServer(json), startOrReloadService()
     S->>S: Probe, record new exit IP
     S->>Tab: state = CONNECTED
     S->>Tab: Reload current URL
@@ -726,13 +726,14 @@ Errors are logged through `RedactingLogger`, which removes private keys, passwor
 
 | Item | Affects | If the result is negative |
 | --- | --- | --- |
-| Size of the stripped `libbox.aar` | KPI-1 | Drop more optional features, or agree a larger APK target |
-| Several libbox instances in one process | ADR-003, §5.3, §7.4 | Use the single-instance fallback in SRS-12 |
+| Size of the stripped `libbox.aar` | KPI-1 | Measured: 19 MB with gVisor and the cache-file patch (14 MB without). Release APK with compressed native libraries: 19.04 MB, which meets KPI-1 and the 20 MB stretch. |
+| Several libbox instances in one process | ADR-003, §5.3, §7.4 | Pass on host after the cache-file patch: ten started in 5–10 ms and served ten distinct addresses. Without the patch, only the first starts. Device confirmation pending. |
 | Memory per WebView | Tab cap, hibernation policy, KPI-2 | Lower the default tab count |
 | First WebView creation time | Pre-warm step at app start | Start the stagger later |
 | Safe Browsing network behaviour | SRS-14 | Keep it off |
-| `with_wireguard` builds without `with_gvisor` | SRS-01 | Add the tag and re-measure size |
-| 16 KB page alignment of the built library | SRS-01 | Add the linker flag |
+| `with_wireguard` builds without `with_gvisor` | SRS-01 | Measured: it builds, but WireGuard cannot start. `with_gvisor` is required; the AAR grows from 14 MB to 19 MB. |
+| 16 KB page alignment of the built library | SRS-01 | Pass: every `LOAD` segment has `Align 0x4000`; `zipalign -c -P 16` passes. |
+| libbox writes the config and a cache DB to disk | SEC-03, AC-7 | Measured: the config with the private key is written before a failed start. Cache DB is disabled by the SRS-01 patch; the config path must be guarded. |
 | `requestAnimationFrame` keeps firing in a WebView covered by another view | §7.5, full-screen mode | Lay WebViews out side by side instead of stacked, or use the grid fallback |
 | Memory and battery cost of scaled WebViews in the grid | §10, KPI-2, KPI-9 | Lay WebViews out at cell size (§10 fallback) |
 | Touch position inside a scaled grid cell | §10 | Lay WebViews out at cell size (§10 fallback) |
