@@ -38,7 +38,7 @@ final class ConfigCheck {
         }
     }
 
-    /** SRS §6.3 with placeholder credentials; never a real server. */
+    /** SRS §6.3 with placeholder credentials (all-zero test keys); never a real server. */
     private static String wireGuardTemplate() {
         return "{"
                 + "\"log\":{\"level\":\"warn\"},"
@@ -54,10 +54,10 @@ final class ConfigCheck {
                 + "\"endpoints\":["
                 + "{\"type\":\"wireguard\",\"tag\":\"out-tab-3\","
                 + "\"address\":[\"10.0.0.2/32\"],"
-                + "\"private_key\":\"ow0fU5wCYIcnRVKsbCp7JlWH9V1g0TbbAnHB3aNRN6A=\","
+                + "\"private_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\","
                 + "\"peers\":[{\"address\":\"192.0.2.1\",\"port\":51820,"
-                + "\"public_key\":\"k6Qra4cp5yU96cJ++WFnQhmL+sWz3TSNzdRcKKQVCqk=\","
-                + "\"pre_shared_key\":\"mhe7oDEu0Pa9tklrw6cZUkLcPHkm8c5ZX6tga5NIIB0=\","
+                + "\"public_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\","
+                + "\"pre_shared_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\","
                 + "\"allowed_ips\":[\"0.0.0.0/0\",\"::/0\"]}],"
                 + "\"mtu\":1280}],"
                 + "\"outbounds\":[{\"type\":\"block\",\"tag\":\"block-all\"}],"

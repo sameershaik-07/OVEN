@@ -57,7 +57,31 @@ final class M0Platform implements PlatformInterface {
     @Override
     public ConnectionOwner findConnectionOwner(int ipProtocol, String sourceAddress, int sourcePort,
                                                String destinationAddress, int destinationPort) {
-        return null;
+        // libbox 1.14.8 dereferences this result without a nil check
+        // (experimental/libbox/service.go FindConnectionOwner). Returning null
+        // aborts the process on the first SOCKS connection. M0 does not use
+        // process-based routing, so a placeholder owner is enough.
+        ConnectionOwner owner = new ConnectionOwner();
+        owner.setUserId(0);
+        owner.setUserName("");
+        owner.setProcessPath("");
+        owner.setAndroidPackageNames(new StringIterator() {
+            @Override
+            public boolean hasNext() {
+                return false;
+            }
+
+            @Override
+            public int len() {
+                return 0;
+            }
+
+            @Override
+            public String next() {
+                return null;
+            }
+        });
+        return owner;
     }
 
     @Override

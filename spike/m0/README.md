@@ -54,8 +54,20 @@ spike/m0/host/device.sh       # terminal 2, phone on USB
 adb shell am start -n com.litetunnel.spike/.MainActivity
 ```
 
-Keep terminal 1 open: it prints every proxy connection and every request the
-WebView proxy sees.
+Keep terminal 1 open for the whole session. It prints every proxy connection
+and every request the WebView proxy sees. If it stops, loaded pages keep
+running, but any reload fails with "webpage is not available" because
+`127.0.0.1:8080` is gone.
+
+Intents that start a test need the run token, so a stale or stray `am start`
+cannot change the test mid-run:
+
+```bash
+adb shell am start -n com.litetunnel.spike/.MainActivity \
+  --es test webviews --ei count 10 --es token m0-device-2026
+```
+
+The buttons in the app do not need a token.
 
 ## Test order and what to read
 
@@ -63,14 +75,14 @@ WebView proxy sees.
 | --- | --- | --- | --- |
 | 1 | `Config` | 2, 5 | `config.socks ok`, `config.wireguard ok`, `config.no_direct ok`, `config.loopback ok` |
 | 2 | `Tunnels` | 4 | Ten `tunnel.N.ready_ms`, ten `tunnel.N.http 200`, ten different `client` values |
-| 3 | `WebViews` | 6 | `pss.baseline` then `webview.create.*`, `pss_kb` at 3/10/30 s |
-| 4 | `Covered` | 7 | `covered.15s.N.ticks` keeps increasing for the covered tab |
-| 5 | `Grid`, then `Touch` | 8, 9 | `touch.N.result` shows `taps:1` only for cell N, with `lastTap` near the cell centre |
+| 3 | `WebViews` | 6 | `pss_kb` at 3/10/30 s. Add the app PSS from `dumpsys meminfo com.litetunnel.spike` and the renderer PSS from the `SandboxedProcessService0` entry in `dumpsys activity services com.litetunnel.spike` |
+| 4 | `Covered` | 7 | `covered.15s.0` keeps full-speed `ticks` and `raf`; index 0 is behind index 1 |
+| 5 | `Grid`, then `Touch` | 8, 9 | `touch.N.result` shows `taps:1` for every cell, and `lastTap` near the page centre; compare `pss_kb` with step 3 |
 | 6 | `GridCells`, then `Touch` | 8 | Same touch result; compare `pss_kb` with step 5 |
-| 7 | `Background` | 10 | Press Home. `background.<epoch>.N.ticks` keeps rising. Record the last timestamp before it stops, screen on and screen off |
-| 8 | `Service` | 11 | Permanent notification; `dumpsys activity services com.litetunnel.spike` shows `isForeground=true` and type `specialUse` |
-| 9 | `SB on`, then `SB off` | 12 | The proxy logger shows extra requests when Safe Browsing is on |
-| 10 | `Tunnels` + `WebViews`, wait 15 min | KPI-9 | `adb shell dumpsys battery`, `adb shell dumpsys thermalservice` before and after |
+| 7 | `Background` | 10 | Press Home. Expect `ticks` to rise ~1/s for 60 s, then stop at about 90 s; `raf` stops sooner. The process and service stay alive |
+| 8 | `Service` | 11 | `dumpsys activity services com.litetunnel.spike` shows `isForeground=true`, `types=0x40000000`. The notification is only visible if `POST_NOTIFICATIONS` was granted |
+| 9 | `SB on`, then `SB off` | 12 | Each load produces exactly one proxy `CONNECT` to the target; extra requests would show Safe Browsing traffic |
+| 10 | `battery`, wait 15 min | KPI-9 | Logs level, temperature, current, and charge counter every 30 s. A USB-attached phone may hold its level, so a battery drop needs a run with the cable out |
 
 For the grid memory comparison, run `Grid` and `GridCells` from a fresh launch
 so the baseline is the same.
@@ -106,6 +118,22 @@ adb exec-out run-as com.litetunnel.spike cat files/m0-results.jsonl \
   `/dev/null`. The production app needs the same guard or an upstream change.
 - OkHttp 5.5.1 requires compileSdk 37; 5.4.0 requires 36. With compileSdk 35,
   pin OkHttp 5.3.2.
+- `PlatformInterface.findConnectionOwner` must return a non-null
+  `ConnectionOwner`. libbox 1.14.8 dereferences it without a nil check; the
+  first SOCKS connection crashed the process with `SIGSEGV` until the spike
+  returned a placeholder owner.
+- On a vivo I2404 (Android 16, WebView 158), 10 text-only tabs used
+  459,778 KB total PSS: 449 MiB, or 471 MB decimal. Graphics was 185,566 KB.
+  The scaled grid measured 450.4 MiB; the cell-sized grid 397 MiB, but it
+  reflows every page.
+- A covered WebView runs at full speed (59 frames/s, 4 ticks/s). Behind the
+  launcher, timers fell to ~1/s for 60 s and froze at about 90 s; animation
+  stopped sooner. The `specialUse` service kept the process alive.
+- Safe Browsing on and off produced the same single proxy `CONNECT` for the
+  test page. A packet capture was not available, so keep it off.
+- The phone must stay on USB for adb. In the 15-minute run the charger held
+  the level (82%→81%, +1 mAh), so KPI-9's battery drop is still open. Heat was
+  measured: 33.5 °C→36.3 °C in an earlier 15-minute active run (+2.8 °C).
 
 ## Host harness (no phone required)
 

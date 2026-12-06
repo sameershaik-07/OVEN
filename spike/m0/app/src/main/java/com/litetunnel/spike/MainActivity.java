@@ -2,8 +2,10 @@ package com.litetunnel.spike;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -42,6 +44,9 @@ import okhttp3.Response;
 public final class MainActivity extends Activity implements WebHarness.Sink {
     private static final String TAG = "M0Activity";
     private static final String RESULT_TAG = "M0RESULT";
+    // Only intents that carry this token run a test. The token keeps stray
+    // `am start` calls, including stale ones from scripts, out of a run.
+    private static final String RUN_TOKEN = "m0-device-2026";
 
     private FrameLayout stage;
     private TextView logView;
@@ -54,6 +59,7 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
     private String baseUrl = "http://127.0.0.1:8080";
     private int webViewCount;
     private boolean backgroundRunning;
+    private boolean batteryRunning;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -156,6 +162,10 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
         if (test == null) {
             return;
         }
+        if (!RUN_TOKEN.equals(intent.getStringExtra("token"))) {
+            result("intent.blocked", test);
+            return;
+        }
         int count = intent.getIntExtra("count", 10);
         count = Math.max(1, Math.min(20, count));
         switch (test) {
@@ -182,6 +192,10 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
                 break;
             case "background":
                 runWebViews("background", Math.min(4, count));
+                break;
+            case "battery":
+                runWebViews("grid", count);
+                startBatterySampling();
                 break;
             case "stats":
                 harness.logStats("intent");
@@ -279,6 +293,32 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
         handler.postDelayed(this::scheduleBackgroundStats, 30000);
     }
 
+    private void startBatterySampling() {
+        batteryRunning = true;
+        sampleBattery();
+    }
+
+    private void sampleBattery() {
+        if (!batteryRunning) {
+            return;
+        }
+        BatteryManager manager = getSystemService(BatteryManager.class);
+        Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (battery != null) {
+            result("battery.level", battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1));
+            result("battery.temp_c",
+                    battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) / 10.0);
+            result("battery.voltage_mv", battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1));
+            result("battery.plugged", battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1));
+            result("battery.status", battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1));
+        }
+        result("battery.current_ua",
+                manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW));
+        result("battery.charge_uah",
+                manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER));
+        handler.postDelayed(this::sampleBattery, 30000);
+    }
+
     private void runConfigCheck() {
         status("Checking configs on device");
         try {
@@ -323,6 +363,7 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
 
     private void closeAll() {
         backgroundRunning = false;
+        batteryRunning = false;
         harness.destroyAll();
         closeTunnels();
         M0Service.stop(this);
@@ -384,6 +425,7 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
     @Override
     protected void onDestroy() {
         backgroundRunning = false;
+        batteryRunning = false;
         if (harness != null) {
             harness.destroyAll();
         }

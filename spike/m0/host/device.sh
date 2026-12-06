@@ -26,7 +26,7 @@ done
 
 adb install -r "$APK"
 adb shell am force-stop "$PKG"
-adb shell run-as "$PKG" sh -c 'rm -f files/m0-results.jsonl' || true
+adb shell run-as "$PKG" rm -f files/m0-results.jsonl
 
 echo "installed. Launch:"
 echo "  adb shell am start -n $PKG/.MainActivity"
