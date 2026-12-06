@@ -65,8 +65,8 @@ There is no production app module yet. The only work in scope is the M0 spike: r
 
 ### Session isolation and storage
 
-5. **Session data lives in RAM only.** Cookies, `localStorage`, cache, and service-worker data are per-tab and in memory. The only persistent user data is the encrypted server pool and user settings in Room.
-6. **No shared Android profile.** Never use the global `CookieManager` or `WebStorage` to hold session state. `CookieManager` may only be cleared during teardown.
+5. **Session state is per-tab and memory-backed.** Cookies, `localStorage`, `sessionStorage`, and per-tab request state live in that tab's `MemoryCookieJar` and `MemoryStorage`. No session state is intentionally persisted. After a session, `app_webview/` must contain no cookies, storage, cache, or service-worker data (AC-7).
+6. **No shared profile state.** Native cookies and DOM storage are disabled process-wide. Never use the global `CookieManager` or `WebStorage` to hold session state; they may be used only to disable native storage and to clear it at session start and teardown, as SRS-07 requires.
 7. **No disk copy for convenience.** Do not add "temporary" files, databases, or cache directories for page or session data.
 
 ### WebView loading
