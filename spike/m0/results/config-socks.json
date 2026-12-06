@@ -1,0 +1,43 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "inbounds": [
+    {
+      "type": "socks",
+      "tag": "in-tab-1",
+      "listen": "127.0.0.1",
+      "listen_port": 10001
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "out-tab-1",
+      "server": "127.0.0.1",
+      "server_port": 11001,
+      "version": "5"
+    },
+    {
+      "type": "block",
+      "tag": "block-all"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "inbound": [
+          "in-tab-1"
+        ],
+        "action": "route",
+        "outbound": "out-tab-1"
+      }
+    ],
+    "final": "block-all"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": false
+    }
+  }
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiteTunnel M0 test page</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    font: 16px/1.4 system-ui, sans-serif;
+    background: #f7f7f5;
+    color: #1a1a1a;
+    padding: 24px;
+    padding-bottom: 1200px;
+  }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+  .stat { background: #fff; border: 1px solid #ddd; border-radius: 12px; padding: 10px; }
+  .stat b { display: block; font-size: 24px; }
+  .stat span { color: #666; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  #tap {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 220px; height: 88px; border: 0; border-radius: 16px;
+    background: #1e6b5c; color: #fff; font-size: 20px; font-weight: 700;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 10;
+  }
+  #tap:active { background: #164f45; }
+  .scroll { margin-top: 40px; }
+  .row { background: #fff; border: 1px solid #eee; border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #1e6b5c; margin-right: 8px; }
+</style>
+</head>
+<body>
+<h1>LiteTunnel M0 test page</h1>
+<div class="stats">
+  <div class="stat"><b id="ticks">0</b><span>timer ticks</span></div>
+  <div class="stat"><b id="raf">0</b><span>animation frames</span></div>
+  <div class="stat"><b id="taps">0</b><span>taps</span></div>
+  <div class="stat"><b id="scroll">0</b><span>scroll Y</span></div>
+</div>
+<button id="tap" type="button">TAP</button>
+<div class="scroll" id="scrollArea"></div>
+<script>
+  window.m0 = {
+    ticks: 0,
+    raf: 0,
+    taps: 0,
+    lastTap: null,
+    scrollY: 0,
+    startedAt: Date.now(),
+    visibility: document.visibilityState
+  };
+
+  const ticksEl = document.getElementById('ticks');
+  const rafEl = document.getElementById('raf');
+  const tapsEl = document.getElementById('taps');
+  const scrollEl = document.getElementById('scroll');
+
+  for (let i = 0; i < 400; i += 1) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<span class="dot"></span>row ' + i + ' — ' +
+      'the quick brown fox jumps over the lazy dog '.repeat(2);
+    document.getElementById('scrollArea').appendChild(row);
+  }
+
+  setInterval(() => {
+    m0.ticks += 1;
+    ticksEl.textContent = String(m0.ticks);
+  }, 250);
+
+  function frame() {
+    m0.raf += 1;
+    rafEl.textContent = String(m0.raf);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  document.getElementById('tap').addEventListener('click', (event) => {
+    m0.taps += 1;
+    m0.lastTap = { x: event.clientX, y: event.clientY };
+    tapsEl.textContent = String(m0.taps);
+  });
+
+  window.addEventListener('scroll', () => {
+    m0.scrollY = window.scrollY;
+    scrollEl.textContent = String(Math.round(window.scrollY));
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    m0.visibility = document.visibilityState;
+  });
+
+  window.m0stats = () => ({
+    ticks: m0.ticks,
+    raf: m0.raf,
+    taps: m0.taps,
+    lastTap: m0.lastTap,
+    scrollY: window.scrollY,
+    visibility: document.visibilityState,
+    elapsedMs: Date.now() - m0.startedAt,
+    url: location.href,
+    ua: navigator.userAgent
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{"key":"go.version","value":"go1.26.11, linux/amd64"}
+{"key":"core.version","value":"unknown"}
+{"key":"instance.1.start_ms","value":10}
+{"key":"instance.2.start_ms","value":5}
+{"key":"instance.3.start_ms","value":8}
+{"key":"instance.4.start_ms","value":9}
+{"key":"instance.5.start_ms","value":8}
+{"key":"instance.6.start_ms","value":5}
+{"key":"instance.7.start_ms","value":5}
+{"key":"instance.8.start_ms","value":7}
+{"key":"instance.9.start_ms","value":5}
+{"key":"instance.10.start_ms","value":8}
+{"key":"instances.started","value":10}
+{"key":"probe.1.body","value":"{\"client\":\"127.0.0.2\",\"port\":47665}"}
+{"key":"probe.2.body","value":"{\"client\":\"127.0.0.3\",\"port\":50989}"}
+{"key":"probe.3.body","value":"{\"client\":\"127.0.0.4\",\"port\":43699}"}
+{"key":"probe.4.body","value":"{\"client\":\"127.0.0.5\",\"port\":35733}"}
+{"key":"probe.5.body","value":"{\"client\":\"127.0.0.6\",\"port\":39525}"}
+{"key":"probe.6.body","value":"{\"client\":\"127.0.0.7\",\"port\":54297}"}
+{"key":"probe.7.body","value":"{\"client\":\"127.0.0.8\",\"port\":55525}"}
+{"key":"probe.8.body","value":"{\"client\":\"127.0.0.9\",\"port\":33987}"}
+{"key":"probe.9.body","value":"{\"client\":\"127.0.0.10\",\"port\":56149}"}
+{"key":"probe.10.body","value":"{\"client\":\"127.0.0.11\",\"port\":37423}"}
+{"key":"distinct_source_addresses","value":10}
+{"key":"cachefile.exists","value":false}
+{"key":"dead.start","value":"\u003cnil\u003e"}
+{"key":"dead.probe_error","value":"Get \"http://127.0.0.1:8080/ip\": socks connect tcp 127.0.0.1:10011-\u003e127.0.0.1:8080: unknown error connection refused"}
+{"key":"wireguard.start","value":"\u003cnil\u003e"}
+{"key":"snapshot.bytes","value":677}
+{"key":"snapshot.has_private_key","value":true}
+{"key":"instances.close_ms","value":29}
+{"key":"done","value":true}

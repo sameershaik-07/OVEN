@@ -1,0 +1,26 @@
+From: LiteTunnel M0 spike
+Subject: [PATCH] do not enable the cache file only because PlatformLogWriter is set
+
+libbox always sets PlatformLogWriter. Without this change every libbox
+CommandServer in one process opens the same BasePath/cache.db, so only the
+first instance starts; the rest fail after ~9.5 s with
+"initialize cache-file: timeout". The cache file also persists DNS state to
+disk, which SRS AC-7 forbids.
+
+Apply from the root of a sing-box v1.14.8 checkout:
+
+  git apply /path/to/spike/m0/patches/cache-file.patch
+
+Keep this patch when rebuilding libbox.aar (SRS-01).
+
+--- a/box.go
++++ b/box.go
+@@ -151,7 +151,7 @@ func New(options Options) (*Box, error) {
+ 	var needCacheFile bool
+ 	var needClashAPI bool
+ 	var needV2RayAPI bool
+-	if experimentalOptions.CacheFile != nil && experimentalOptions.CacheFile.Enabled || options.PlatformLogWriter != nil {
++	if experimentalOptions.CacheFile != nil && experimentalOptions.CacheFile.Enabled {
+ 		needCacheFile = true
+ 	}
+ 	if experimentalOptions.ClashAPI != nil {
