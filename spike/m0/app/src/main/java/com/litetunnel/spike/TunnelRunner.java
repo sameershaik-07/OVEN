@@ -80,7 +80,7 @@ final class TunnelRunner {
         options.setCommandServerListenPort(0);
         options.setCommandServerSecret("");
         options.setLogMaxLines(200);
-        options.setDebug(true);
+        options.setDebug(false);
         options.setCrashReportSource("m0");
         options.setAppVersion("0.1.0-m0");
         options.setAppMarketingVersion("0.1.0");

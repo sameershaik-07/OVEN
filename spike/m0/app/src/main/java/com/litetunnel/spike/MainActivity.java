@@ -291,7 +291,8 @@ public final class MainActivity extends Activity implements WebHarness.Sink {
         status("Config check done");
     }
 
-    private void runTouchTest() {        if (harness.count() == 0) {
+    private void runTouchTest() {
+        if (harness.count() == 0) {
             status("Touch: run Grid or GridCells first");
             return;
         }
