@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Document version | 3.4 |
-| Supersedes | 3.3 (which superseded 3.2, 3.1, and 3.0) |
+| Document version | 3.5 |
+| Supersedes | 3.4 (which superseded 3.3, 3.2, 3.1, and 3.0) |
 | Date | 2026-12-06 |
-| Companion documents | `docs/PRD.md` (PRD v3.4), `docs/SYSTEM_DESIGN.md` (System Design v1.3), `DESIGN.md` (visual style) |
+| Companion documents | `docs/PRD.md` (PRD v3.5), `docs/SYSTEM_DESIGN.md` (System Design v1.4), `DESIGN.md` (visual style) |
 | Baseline | Android minSdk 28, targetSdk 35, arm64-v8a, Kotlin, Jetpack Compose, OkHttp 5.x, androidx.webkit 1.9+, sing-box 1.14.x (`libbox.aar`) |
 
 Requirement keywords: **MUST**, **SHOULD**, **MAY** have their usual meanings. Requirement IDs from v3.0 are unchanged. New IDs continue the numbering. Items marked **[M0]** must be confirmed by the technical spike before the dependent code is written.
@@ -58,13 +58,13 @@ Request lifecycle for one tab:
 | --- | --- | --- |
 | ADR-001 | Every tab request goes through OkHttp. WebView's own network stack is never allowed to connect. | WebView's network stack cannot be given a per-tab proxy. |
 | ADR-002 | Hostnames are passed to the proxy unresolved. OkHttp already does this for SOCKS proxies. | Prevents DNS lookups from the device. No custom DNS resolver is needed. |
-| ADR-003 | One sing-box instance per tab. Fallback in SRS-12. **[M0 host: pass, device pending]** | `CommandServer` has no per-outbound switch. Separate instances let one tab re-roll without touching others. M0 found and fixed a shared cache-file lock. |
+| ADR-003 | One sing-box instance per tab. Fallback in SRS-12. **[M0: pass on host and device]** | `CommandServer` has no per-outbound switch. Separate instances let one tab re-roll without touching others. M0 found and fixed a shared cache-file lock. |
 | ADR-004 | Isolation scripts are injected at document start with `WebViewCompat.addDocumentStartJavaScript`. | `onPageStarted` runs after page scripts may have started. |
 | ADR-005 | Native WebView storage is switched off and replaced with in-memory shims. | All WebViews in an app share one on-disk profile. |
 | ADR-006 | Build `libbox.aar` for arm64 only, without optional feature tags. | Size. |
 | ADR-007 | Credentials are encrypted per database field with Android Keystore. | Smaller than SQLCipher. |
-| ADR-008 | Every WebView stays attached, laid out, and visible for the whole session. | A hidden WebView is treated as a background page and slowed down. Pages must keep running (FR-16). |
-| ADR-009 | WebViews keep one layout size and are drawn scaled into grid cells. | Changing the layout size makes pages reflow. |
+| ADR-008 | Every WebView stays attached, laid out, and visible for the whole session. **[M0: confirmed]** | A hidden WebView is treated as a background page and slowed down. Pages must keep running (FR-16). M0 measured a covered page at 59 animation frames/s, the same as the page on top. |
+| ADR-009 | WebViews keep one layout size and are drawn scaled into grid cells. **[M0: confirmed]** | Changing the layout size makes pages reflow. M0 measured correct touch in both layouts; cell-sized layout saved only 53 MiB (12%) and forced a reflow, so scaling stays. |
 | ADR-010 | Carry one local patch to the pinned sing-box core: do not enable the cache file only because `PlatformLogWriter` is set. | Without it, only one libbox instance per process can start (SRS-01, SRS-12). It also stops state being written to disk. The patch must be rebased when the core is upgraded. |
 
 ---
@@ -146,6 +146,8 @@ Each tab's instance is created from a JSON string held in memory. libbox 1.14.8 
 
 `startOrReloadService` writes the full configuration, including credentials, to `<BasePath>/configuration.json` **before** it starts the instance, and it writes the file even when the start then fails. M0 measured this with a WireGuard private key: the file contained the key after a failed start. The app MUST prevent that write. The spike uses a `/dev/null` symlink for `configuration.json`, `CrashReport-<source>.log`, and `PlatformMetadata-<source>.json`; production MUST use the same guard or patch libbox so those writes do not happen. A test MUST assert that no file under the app's data directory contains a private key, before and after a failed start (SEC-03, AC-7).
 
+`PlatformInterface.findConnectionOwner` MUST return a non-null `ConnectionOwner`. libbox 1.14.8 dereferences the result without a nil check (`experimental/libbox/service.go`); M0 returned `null` and the first SOCKS connection killed the process with `SIGSEGV`. A placeholder owner with an empty package list is enough when the app does not route by process.
+
 Each instance MUST contain exactly one inbound:
 
 ```json
@@ -208,13 +210,13 @@ The local resolver MUST be used only to resolve the address of the proxy or VPN 
 
 A tunnel is one `CommandServer` instance plus its port.
 
-- `start(tab)`: build JSON, check the port, `Libbox.newCommandServer(handler, platform)`, `CommandServer.startOrReloadService(config, override)`. Target: under 300 ms on device. M0 host: 5–10 ms per instance after warm-up.
+- `start(tab)`: build JSON, check the port, `Libbox.newCommandServer(handler, platform)`, `CommandServer.startOrReloadService(config, override)`. Target: under 300 ms on device. M0: 5–10 ms per instance after warm-up on the host; 136–166 ms per instance on the device after a 493 ms cold start.
 - `close(tab)`: `closeService()` then `close()`. MUST run on the tunnel executor, never on the main thread.
 - `reRoll(tab, server)`: open the tab's circuit (SRS §7 SEC-02), close the old instance, start a new instance on the same port with the new outbound, run the tunnel probe, close the circuit. Target: under 2 s. Other tabs' instances are not touched.
 
 `CommandServer.closeService()` has no internal timeout in 1.14.8. M0 closed ten instances in 29 ms and the process did not exit. A hung close would block the tunnel executor; the executor MUST apply its own timeout and mark that tab failed.
 
-**Fallback if device testing shows that several instances cannot run in one process:** one instance for all tabs. Each tab gets a `selector` outbound containing every server, and the app switches the selector through the Clash API on `127.0.0.1` with a mandatory secret. This requires the `with_clash_api` tag and adds an HTTP listener on the device. If that is also rejected, re-roll restarts the single instance, which resets every tab's connections. The M0 cache-file blocker is fixed by the patch in SRS-01, so this fallback is not expected to be needed. **[M0: not needed on host; device confirmation pending]**
+**Fallback if device testing shows that several instances cannot run in one process:** one instance for all tabs. Each tab gets a `selector` outbound containing every server, and the app switches the selector through the Clash API on `127.0.0.1` with a mandatory secret. This requires the `with_clash_api` tag and adds an HTTP listener on the device. If that is also rejected, re-roll restarts the single instance, which resets every tab's connections. The M0 cache-file blocker is fixed by the patch in SRS-01, and M0 confirmed ten instances on the device, so this fallback is not needed.
 
 ### SRS-13 Pool health check (new; implements FR-02)
 
@@ -375,7 +377,7 @@ Tab creation MUST run on the main thread, one tab at a time, starting with tab 1
 
 v3.0 froze background tabs with `pauseTimers()` per tab, and v3.1 paused them with `onPause()`. v3.2 withdraws that requirement (FR-16): pages must keep working when they are not the tab on screen.
 
-For as long as a session is open, every WebView MUST stay attached to the window, laid out, and `VISIBLE`. This matters because WebView treats a hidden view as a background page and slows its scripts down.
+For as long as a session is open, every WebView MUST stay attached to the window, laid out, and `VISIBLE`. This matters because WebView treats a hidden view as a background page and slows its scripts down. M0 confirmed that a page fully covered by another page keeps running at full speed: 59 animation frames/s and 4 timer ticks/s, the same as the page on top. Only the app leaving the foreground triggers throttling (SRS-17).
 
 The app MUST NOT, on tab switch or on a change of view mode:
 
@@ -406,7 +408,9 @@ Pages are stopped only at the critical level. Below that the app does not interr
 
 A hibernated tab MUST show a "sleeping" indicator in the tab strip and in the grid. Selecting it MUST create a WebView if needed and reload its saved URL. Cookies and storage come from memory, so logins survive.
 
-The RAM indicator (FR-03) MUST use `ActivityManager.MemoryInfo` and `Debug.MemoryInfo`. It MUST assume at least 40 MB per tab in Lite mode and 70 MB in normal mode until M0 supplies measured values. It MUST cap the tab count so that free memory stays above 15% of total RAM.
+The RAM indicator (FR-03) MUST use `ActivityManager.MemoryInfo` and `Debug.MemoryInfo`. It MUST assume at least 45 MiB per tab in Lite mode and 70 MiB in normal mode until M2 supplies more values. It MUST cap the tab count so that free memory stays above 15% of total RAM.
+
+M0 measured 10 text-only tabs at 459,778 KB total PSS (app 327,369 KB + renderer 132,409 KB), which is 449 MiB or 471 MB in decimal units. Graphics was 185,566 KB of the app PSS. The 10-tab total is at the KPI-2 limit, so the tab cap and the memory unit must be settled before v0.4.0 (PRD R-2).
 
 ### SRS-16 Grid of live pages (new in v3.2; implements FR-17)
 
@@ -425,7 +429,7 @@ In grid mode:
 
 Switching between full-screen and grid mode MUST NOT reload, re-create, or navigate any WebView, and MUST NOT change its layout size. The pages keep their scroll position and form entries. The switch MUST complete within 300 ms.
 
-To keep the layout size constant, the design draws each WebView at full-screen size and scales the drawing into its cell. **[M0]** If M0 shows that scaled WebViews waste too much memory or receive touches in the wrong place, the fallback is to lay each WebView out at its cell size. The fallback makes pages reflow when the mode changes, so it is second choice.
+To keep the layout size constant, the design draws each WebView at full-screen size and scales the drawing into its cell. **[M0]** M0 measured touch in both layouts: 10/10 cells received exactly one tap in scaled and cell-sized grids, and a real `adb shell input tap` hit exactly one scaled cell. Memory was 450.4 MiB for the scaled grid and 397 MiB for the cell-sized grid, so the fallback saves only 53 MiB (12%) and makes pages reflow. Keep the scaled layout; the fallback is not worth losing FR-17's constant layout.
 
 ### SRS-17 Running while the app is in the background (new in v3.2; implements FR-18)
 
@@ -444,9 +448,9 @@ The user has confirmed that a permanent notification is acceptable, so keeping t
 
 - While LiteTunnel is on screen, every tab MUST run as specified in SRS-10.
 - When the user switches to another app or turns the screen off, the app MUST NOT pause or stop any WebView itself. Tunnels MUST stay open.
-- WebView treats a page as hidden when the app is not on screen. Chromium then allows a hidden page at most one timer wake-up per second, and may reduce it to about one per minute after about 5 minutes. Animations stop and media pauses. **[M0]** M0 measures what happens on the reference device.
+- WebView treats a page as hidden when the app is not on screen. **[M0 measured on WebView 158, Android 16]** With the screen on and the app behind the launcher, a 250 ms `setInterval` fell to about 1 tick/s for the first 60 s, then stopped completely at about 90 s; `requestAnimationFrame` stopped by 30 s. The counters did not move again through 7.5 minutes. The process and the `specialUse` service stayed alive. Screen-off behaviour was not measured because the reference phone needs its lock screen; expect the same freeze or stronger. The app MUST describe this as "pages pause in the background", not "pages keep running".
 - Android may cut network access while the device is idle with the screen off. The app MUST offer a **Battery saving exemption** setting that opens the Android battery settings for this app. The app MUST NOT request the exemption automatically.
-- The first time the user leaves the app with tabs open, the app SHOULD explain in one sentence that pages run more slowly in the background.
+- The first time the user leaves the app with tabs open, the app SHOULD explain in one sentence that pages pause in the background and resume when the user returns.
 - When the user returns, every tab MUST continue without being reloaded.
 
 The app MUST document the background limit honestly. It MUST NOT promise full-speed background execution.
@@ -692,7 +696,7 @@ Bridge methods called synchronously from JavaScript run on WebView's bridge thre
 | AC-10 | DNS leak | Browse in each tab while a DNS-logging resolver is the access point's only DNS server. | Zero queries from the phone for any visited hostname. Only proxy server hostnames may appear. |
 | AC-11 | Continuous background execution | Load a test page that counts `setInterval` ticks every 250 ms in tab 1 and tab 2. Keep tab 1 on screen for 2 minutes. Then read both counters. | The two counts differ by less than 5%. Neither page was reloaded. |
 | AC-12 | Grid of live pages | Open 6 tabs with a test page that animates and shows a counter. Switch to the grid. Tap and scroll inside a cell. Switch back to full screen on another tab. | Every cell shows its page moving and counting. The touch works inside the cell. No page was reloaded: counters did not reset, and scroll position and form text are unchanged. The mode switch took under 300 ms. |
-| AC-13 | Running in the background | Open 4 tabs with a page that counts timer ticks. Press Home. Wait 10 minutes with the screen on. Return to the app. Repeat once with the screen off. | The app was not killed. The notification was shown. No page was reloaded. The measured tick rate in each period is recorded in the M0 notes. Tapping **Close all tabs** in the notification ends the session. |
+| AC-13 | Running in the background | Open 4 tabs with a page that counts timer ticks. Press Home. Wait 10 minutes with the screen on. Return to the app. Repeat once with the screen off. | The app was not killed. The notification was shown when the notification permission was granted. No page was reloaded. The measured tick rate in each period is recorded in the M0 notes: about 1 tick/s for 60 s, then 0 from about 90 s. Tapping **Close all tabs** in the notification ends the session. |
 | AC-14 | Automation agents (planned) | Enter the address of a test website and the task "add the first item to the cart, open Contact us, type Hello in the help box". Launch 4 tabs. | In every tab the task finishes. The cart has one item, the contact page is open, and the help box contains "Hello". When a task reaches a link to another website, the tab shows "Left the website". **Stop agents** ends every task within 1 s. |
 
 AC-3, AC-8, and AC-10 MUST be run together on every release build. The packet capture is the definitive leak test, because it catches paths that in-page leak tests cannot see.
@@ -727,14 +731,14 @@ See SRS-06 for L-1 to L-5. Additional:
 
 ---
 
-## Appendix A. Research findings behind v3.1 to v3.4
+## Appendix A. Research findings behind v3.1 to v3.5
 
 | Finding | Source | Effect |
 | --- | --- | --- |
 | `WebView.pauseTimers()` pauses "all layout, parsing, and JavaScript timers for all WebViews". | Android `WebView` reference | SRS-10 rewritten in v3.1, then replaced in v3.2. |
-| Reports that WebView stops running page scripts after about 5 minutes with the app in the background. | Stack Overflow question 76497087 | SRS-17 states the limit. M0 measures it. |
-| A foreground service on Android 14 and later must declare a type, and the type must be declared in Play Console. `specialUse` covers valid use cases that no other type covers and has no runtime prerequisites. `dataSync` is for transfer operations. | Android "Foreground service types" documentation | SRS-17 uses `specialUse`. |
-| Chromium limits a hidden page to one timer wake-up per second, and may reduce it to about one per minute after 5 minutes. | Chromium source comments in `third_party/blink/common/features.cc`; Chromium blink-dev announcement | SRS-17 states the limit. M0 measures it on WebView. |
+| Reports that WebView stops running page scripts after about 5 minutes with the app in the background. | Stack Overflow question 76497087 | SRS-17. M0 measured a freeze at about 90 s, earlier than the report. |
+| A foreground service on Android 14 and later must declare a type, and the type must be declared in Play Console. `specialUse` covers valid use cases that no other type covers and has no runtime prerequisites. `dataSync` is for transfer operations. | Android "Foreground service types" documentation | SRS-17 uses `specialUse`. M0 confirmed it on Android 16. |
+| Chromium limits a hidden page to one timer wake-up per second, and may reduce it further. | Chromium source comments in `third_party/blink/common/features.cc`; Chromium blink-dev announcement | SRS-17. M0 measured ~1 tick/s for 60 s, then 0 from 90 s, and animation frames stopping by 30 s. |
 | OkHttp builds an unresolved address for SOCKS routes, so the proxy resolves the hostname. Custom `Dns` is not consulted. | OkHttp `RouteSelector.kt`; AOSP OkHttp patch "Don't resolve DNS addresses when connecting through a SOCKS proxy" | SRS-04 rewritten. |
 | `shouldInterceptRequest` provides no POST body; POST navigations are not intercepted. | Android issue tracker 36918490; Chromium issue 40951670 | SRS-06 and SRS-15. |
 | Service-worker requests bypass `WebViewClient.shouldInterceptRequest`. | Android `ServiceWorkerController` reference; Stack Overflow reports | SRS-07 and SRS-15. |
@@ -750,3 +754,7 @@ See SRS-06 for L-1 to L-5. Additional:
 | sing-box DNS rules can match on `inbound`; DNS servers accept `detour`; 1.12+ uses `type`-based servers and `action`-based rules. | sing-box DNS, DNS rule, DNS server, and listen documentation | §6.3 template. |
 | Google Play requires 16 KB page-size support for new apps and updates targeting Android 15+. | Android Developers Blog, May 2025 | SRS-01. |
 | sing-box 1.14.8 is the current stable release (published 2026-12-06). | sing-box GitHub releases | SRS-01 baseline. |
+| `PlatformInterface.findConnectionOwner` is dereferenced without a nil check. Returning `null` crashed the process on the first SOCKS connection. | M0 device crash, `experimental/libbox/service.go` | SRS-02 platform contract. |
+| 10 text-only WebViews on Android 16 used 459,778 KB total PSS (449 MiB), with 185,566 KB of Graphics. | M0 device run, `dumpsys meminfo` | KPI-2; SRS-11; PRD R-2. |
+| A covered WebView keeps full-speed timers and animation. A backgrounded app's pages freeze at about 90 s. | M0 device run | ADR-008; SRS-10; SRS-17. |
+| Safe Browsing on and off produced the same single proxy `CONNECT` for the test page; no app-visible extra request. | M0 device run, logging proxy | SRS-14; keep Safe Browsing off. |

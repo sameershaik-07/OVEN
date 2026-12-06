@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Document version | 1.3 |
+| Document version | 1.4 |
 | Date | 2026-12-06 |
-| Based on | PRD v3.4 (`docs/PRD.md`) and SRS v3.4 (`docs/SRS.md`). Visual style: `DESIGN.md` (Cal.com-inspired). |
-| Status | Proposed. Items marked **[M0]** depend on the technical spike. |
+| Based on | PRD v3.5 (`docs/PRD.md`) and SRS v3.5 (`docs/SRS.md`). Visual style: `DESIGN.md` (Cal.com-inspired). |
+| Status | Proposed. Items marked **[M0]** are measured; see §16. |
 
 This document explains how LiteTunnel is built. It does not add requirements. Where it gives a detail the SRS leaves open, the detail is a design choice and can be changed without touching the PRD.
 
@@ -727,19 +727,19 @@ Errors are logged through `RedactingLogger`, which removes private keys, passwor
 | Item | Affects | If the result is negative |
 | --- | --- | --- |
 | Size of the stripped `libbox.aar` | KPI-1 | Measured: 19 MB with gVisor and the cache-file patch (14 MB without). Release APK with compressed native libraries: 19.04 MB, which meets KPI-1 and the 20 MB stretch. |
-| Several libbox instances in one process | ADR-003, §5.3, §7.4 | Pass on host after the cache-file patch: ten started in 5–10 ms and served ten distinct addresses. Without the patch, only the first starts. Device confirmation pending. |
-| Memory per WebView | Tab cap, hibernation policy, KPI-2 | Lower the default tab count |
-| First WebView creation time | Pre-warm step at app start | Start the stagger later |
-| Safe Browsing network behaviour | SRS-14 | Keep it off |
+| Several libbox instances in one process | ADR-003, §5.3, §7.4 | Pass on host and device after the cache-file patch: ten started in 5–10 ms on host and 136–166 ms each on device, serving ten distinct addresses. Without the patch, only the first starts. |
+| Memory per WebView | Tab cap, hibernation policy, KPI-2 | Measured: 10 text-only tabs use 459,778 KB total PSS (449 MiB / 471 MB decimal). At the KPI-2 limit; settle the unit and cap. |
+| First WebView creation time | Pre-warm step at app start | Measured: first WebView 255 ms, 10 WebViews 409 ms; pages load in 556–731 ms. |
+| Safe Browsing network behaviour | SRS-14 | Measured: on and off produced the same single proxy `CONNECT`; no app-visible extra request. Keep it off pending a packet capture. |
 | `with_wireguard` builds without `with_gvisor` | SRS-01 | Measured: it builds, but WireGuard cannot start. `with_gvisor` is required; the AAR grows from 14 MB to 19 MB. |
 | 16 KB page alignment of the built library | SRS-01 | Pass: every `LOAD` segment has `Align 0x4000`; `zipalign -c -P 16` passes. |
 | libbox writes the config and a cache DB to disk | SEC-03, AC-7 | Measured: the config with the private key is written before a failed start. Cache DB is disabled by the SRS-01 patch; the config path must be guarded. |
-| `requestAnimationFrame` keeps firing in a WebView covered by another view | §7.5, full-screen mode | Lay WebViews out side by side instead of stacked, or use the grid fallback |
-| Memory and battery cost of scaled WebViews in the grid | §10, KPI-2, KPI-9 | Lay WebViews out at cell size (§10 fallback) |
-| Touch position inside a scaled grid cell | §10 | Lay WebViews out at cell size (§10 fallback) |
-| How long page scripts run with the app in the background, and with the screen off | SRS-17, KPI-8 outside the app | Write the measured limit into the app's background explanation and the user documentation |
-| `specialUse` service starts and keeps the process alive on Android 14 and later | §5.10 | None expected. `specialUse` is the only type that fits this use |
-| Battery and heat with 10 running tabs | KPI-9 | Add an optional battery saver that pauses pages while the app is in the background |
+| `requestAnimationFrame` keeps firing in a WebView covered by another view | §7.5, full-screen mode | Measured: the covered page ran at 59 frames/s and 4 timer ticks/s, same as the page on top. |
+| Memory and battery cost of scaled WebViews in the grid | §10, KPI-2, KPI-9 | Measured: scaled grid 450.4 MiB, cell-sized grid 397 MiB (53 MiB less, 12%). Keep the scaled layout; the fallback reflows pages for little gain. |
+| Touch position inside a scaled grid cell | §10 | Measured: 10/10 cells received exactly one tap in both layouts; a real input tap hit exactly one cell. |
+| How long page scripts run with the app in the background, and with the screen off | SRS-17, KPI-8 outside the app | Measured with the screen on: ~1 tick/s for 60 s, then frozen from about 90 s; animation stopped by 30 s. Screen-off was not measured (lock screen blocks adb unlock). |
+| `specialUse` service starts and keeps the process alive on Android 14 and later | §5.10 | Measured on Android 16: `isForeground=true`, `types=0x40000000`, process alive behind the launcher. The notification needs `POST_NOTIFICATIONS` to be visible. |
+| Battery and heat with 10 running tabs | KPI-9 | Heat measured: +2.8 °C over 15 minutes, not hot. Battery drop could not be measured while USB-attached; KPI-9 remains open. |
 
 When M0 is complete, update the estimates in §8, the stack versions in §2, and the constants in §14 with measured values.
 

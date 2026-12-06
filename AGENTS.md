@@ -49,6 +49,7 @@ There is no production app module yet. The only work in scope is the M0 spike: r
 
 - M0 questions and exit criteria: `docs/SYSTEM_DESIGN.md` §16 and `currentversion.md` §3.
 - Record every measured result in `currentversion.md` §6. Do not fill a result from memory or from an upstream README.
+- Device results are in `currentversion.md` §6. KPI-1 is met, KPI-2 is at its limit, and KPI-9's battery drop is still open because the reference phone cannot be unplugged while adb is in use.
 - Spike code lives under `spike/` and is throwaway. Do not promote it into `:app` without review.
 - Do not start the v0.2.0 server pool until every M0 question has a measured answer and KPI-1, KPI-2, KPI-9, ADR-003, ADR-008, and ADR-009 are confirmed or replaced in the documents.
 
@@ -73,7 +74,7 @@ There is no production app module yet. The only work in scope is the M0 spike: r
 
 8. **Every page request goes through SRS-05 or SRS-06.** WebSocket, WebRTC, WebTransport/HTTP3, and service workers are disabled by the document-start script. Main-frame form POST goes through the bridge. Any path that lets WebView load a URL outside this rule is a defect.
 9. **Every tab keeps running while the app is in use (FR-16).** Switching tabs or changing view mode must not pause, reload, recreate, or reflow a page. Never call `WebView.pauseTimers()` or `resumeTimers()` to manage individual tabs; those calls are global to every WebView.
-10. **Background behaviour is honest (FR-18, SRS-17).** Use the `specialUse` foreground service and permanent notification. Do not pause WebViews yourself. Document Chromium's hidden-page throttling; never promise full-speed background execution.
+10. **Background behaviour is honest (FR-18, SRS-17).** Use the `specialUse` foreground service and permanent notification. Do not pause WebViews yourself. Document Chromium's hidden-page throttling; never promise full-speed background execution. M0 measured timers at about 1/s for the first 60 s behind the launcher, then frozen from about 90 s; animation stopped sooner.
 
 ### Build and product limits
 

@@ -5,11 +5,11 @@
 | Product name | LiteTunnel Multi-Tab Browser |
 | Platform | Android (minSdk 28 / Android 9.0, targetSdk 35 / Android 15, arm64-v8a) |
 | Architecture | Ultra-lightweight native Android (System WebView + OkHttp + stripped sing-box `libbox.aar`) |
-| Document version | 3.4 |
-| Supersedes | 3.3 (which superseded 3.1 and 3.2, which superseded 3.0) |
+| Document version | 3.5 |
+| Supersedes | 3.4 (which superseded 3.3, 3.1, and 3.2, which superseded 3.0) |
 | Date | 2026-12-06 |
-| Status | Ready for development. The APK-size target is now backed by a measured core; the RAM and battery targets are provisional until device measurement. |
-| Companion documents | `docs/SRS.md` (SRS v3.4), `docs/SYSTEM_DESIGN.md` (System Design v1.3), `DESIGN.md` (visual style) |
+| Status | Ready for development. APK size and 10-tab memory are measured; memory is at its limit. The battery-drop target is still open because the reference phone cannot be unplugged while adb is in use. |
+| Companion documents | `docs/SRS.md` (SRS v3.5), `docs/SYSTEM_DESIGN.md` (System Design v1.4), `DESIGN.md` (visual style) |
 
 ---
 
@@ -57,10 +57,22 @@ v3.4 records what the M0 spike measured about the native core. No feature was ad
 
 | Area | Change |
 | --- | --- |
-| WireGuard and gVisor | sing-box 1.14.8 no longer has a WireGuard outbound. WireGuard is an `endpoint`, and it needs the `with_gvisor` build tag even though LiteTunnel never opens a TUN device. SRS-01 and SRS §6.3 corrected. Host start confirmed; device confirmation pending. |
+| WireGuard and gVisor | sing-box 1.14.8 no longer has a WireGuard outbound. WireGuard is an `endpoint`, and it needs the `with_gvisor` build tag even though LiteTunnel never opens a TUN device. SRS-01 and SRS §6.3 corrected. Host start confirmed; device confirmed in v3.5. |
 | Core size | The arm64 core with gVisor and the local cache-file patch is 19 MB (14 MB without gVisor). KPI-1 stays at ≤ 25 MB for the release APK; the release measurement is recorded at M0. |
-| Per-tab instances | The core enables a shared cache database whenever libbox sets its platform log writer, so only the first instance in a process started. A local patch removes that database; ten instances then started in one process and served ten distinct source addresses. ADR-003 confirmed on the host, device confirmation pending. |
+| Per-tab instances | The core enables a shared cache database whenever libbox sets its platform log writer, so only the first instance in a process started. A local patch removes that database; ten instances then started in one process and served ten distinct source addresses. ADR-003 confirmed on the host and in v3.5 on the device. |
 | Credentials at rest | libbox writes the full configuration, including private keys, to `BasePath/configuration.json` before it starts an instance, even when startup fails. The app must block that write. SEC-03 and AC-7 extended. |
+
+### What changed in v3.5
+
+v3.5 records the device measurements. No feature was added or removed.
+
+| Area | Change |
+| --- | --- |
+| Ten tabs of memory | 10 text-only tabs used 459,778 KB total PSS (app + renderer): 449 MiB, or 471 MB in decimal units. This is at the KPI-2 limit if the target means MiB and over it if the target means decimal MB. The owner must define the unit and choose between a re-baseline and a lower tab cap on 4 GB devices. |
+| Pages not on screen | A covered page keeps full-speed timers and animation. The app leaving the foreground is different: timers fall to ~1/s for 60 s and then freeze at about 90 s; animation stops sooner. SRS-17 now states this measured limit, and the product must not promise background page execution. |
+| Grid | Scaled cells receive touch correctly. Laying pages out at cell size saves only 53 MiB (12%) and reflows pages, so ADR-009 stays. |
+| Service and Safe Browsing | The `specialUse` foreground service works on Android 16. Safe Browsing on and off produced the same single proxy request, so it stays off pending a packet capture. |
+| Battery and heat | 10 live tabs for 15 minutes raised the battery temperature by 2.8 °C and the phone did not become hot. Battery drop could not be measured while the phone was attached to USB; KPI-9 remains open. |
 
 ---
 
@@ -150,14 +162,14 @@ Priorities: P0 = must have for v1, P1 = should have, P2 = could have (deferred).
 | ID | Metric | Target | Status |
 | --- | --- | --- | --- |
 | KPI-1 | Release APK size (arm64-v8a) | ≤ 25 MB. Stretch: ≤ 20 MB. | Measured at M0: **19.04 MB** with compressed native libraries (release, R8, arm64 only). Stretch met. Uncompressed native libraries give 58.7 MB and miss the target. |
-| KPI-2 | RAM with 10 tabs in Lite Mode | < 450 MB total PSS, counting the app process and the WebView renderer processes. No out-of-memory crashes on a 4 GB device. | At risk until measured at M2. See R-2. |
+| KPI-2 | RAM with 10 tabs in Lite Mode | < 450 MB total PSS, counting the app process and the WebView renderer processes. No out-of-memory crashes on a 4 GB device. | **Measured at M0: 459,778 KB total PSS (449 MiB; 471 MB decimal) with 10 text-only tabs.** Meets the target only if MB means MiB; misses by 4.6% in decimal units. The unit and the tab cap are an owner decision. See R-2. |
 | KPI-3 | Tunnel ready | Every tunnel passes a handshake within 2.5 s of Launch on a network with round-trip time ≤ 100 ms. | Revised. |
 | KPI-4 | Page load | Tab K sends its first page request within (150 ms × K) + 300 ms of Launch. | New. |
 | KPI-5 | Leak protection | Zero IP, DNS, or WebRTC leaks in the acceptance tests (SRS §9). | Scope clarified by FR-12. |
 | KPI-6 | UI smoothness | No frozen frame longer than 250 ms while tabs are being created. | New. |
 | KPI-7 | Cold start | App interactive in under 1.5 s on the reference device. | New. |
 | KPI-8 | Background execution | While the app is in use, a page that is not on screen runs its timers at the same rate as the page on screen. | New in v3.2. |
-| KPI-9 | Battery and heat | With 10 tabs in Lite Mode for 15 minutes, the device does not become hot to the touch and the battery drops by less than 15%. | New in v3.2. Provisional until M0 measures it. |
+| KPI-9 | Battery and heat | With 10 tabs in Lite Mode for 15 minutes, the device does not become hot to the touch and the battery drops by less than 15%. | **Heat measured at M0: +2.8 °C over 15 minutes with 10 live tabs; not hot.** The battery drop could not be measured while the phone was attached to USB for adb. Still open until an unplugged run. |
 
 Reference device for all measurements: an arm64 phone with 4 GB RAM running Android 13 or later. Results from a second device with 3 GB RAM are recorded but do not gate release.
 
@@ -182,13 +194,13 @@ Reference device for all measurements: an arm64 phone with 4 GB RAM running Andr
 | ID | Risk | Impact | Mitigation |
 | --- | --- | --- | --- |
 | R-1 | Stripped sing-box core is larger than expected. | APK over 25 MB. | Measured first at M0. Options: arm64-only build, drop more optional features, accept a larger APK. |
-| R-2 | 10 WebViews use more than 450 MB. | KPI-2 missed. More likely now that every page keeps running. | Lite mode by default above 6 tabs. Lower the default tab cap on 4 GB devices. Put background tabs to sleep only when memory is critical. |
+| R-2 | 10 WebViews use more than 450 MB. | **Measured: 449 MiB (471 MB decimal).** KPI-2 is met only if the target means MiB; it is at the limit either way. | Lite mode by default above 6 tabs. Lower the default tab cap on 4 GB devices. Put background tabs to sleep only when memory is critical. Settle the unit and the cap before v0.4.0. |
 | R-3 | A WebView network path we have not blocked leaks. | A request uses the real IP. | Every known path is blocked (FR-12). A packet capture runs in every release test. |
 | R-4 | Sites detect the injected JavaScript and block the tab. | Some sites show a bot check. | Accepted for v1. Leak prevention comes first. Logged as a known limitation. |
 | R-5 | Form POST and iframe POST break on some sites. | Some logins and payment widgets fail. | The top-frame form POST bridge covers most cases. Failures fail closed and show an explanation. |
 | R-6 | Running several sing-box instances in one process has not been done upstream. | Re-roll needs a slower fallback. | Checked at M0. Fallback in SRS-12. |
 | R-7 | The device's WebView is too old for document-start scripts. | Isolation shims race with page scripts. | The app checks the feature and refuses to start a session if it is missing. |
-| R-8 | Pages that keep running drain the battery and heat the phone. | KPI-9 missed. Users stop using the app. | Measured at M0. Options: pause pages only while the app is in the background, or an optional battery saver setting. |
+| R-8 | Pages that keep running drain the battery and heat the phone. | KPI-9 missed. Users stop using the app. | Heat measured at M0 (+2.8 °C in 15 minutes, not hot). Battery drop still needs an unplugged run. Options: pause pages only while the app is in the background, or an optional battery saver setting. |
 | R-9 | WebView slows or stops pages when the app is in the background. | Pages progress slowly, or stop, while another app is in front or the screen is off. | Android and WebView behaviour that no app can override. The app offers a setting that lets the user exempt it from battery saving. The limit is explained in the app. Measured at M0. |
 | R-10 | The grid makes pages slow or stops their animations. | Grid is not usable. | Checked at M0. Fallback in SRS-16. |
 | R-11 | Google Play rejects the background service. | The app cannot be updated on Google Play. | The service uses the type Android provides for cases no other type covers, with a written explanation. Checked before the store release. Installing outside Google Play is not affected. |
