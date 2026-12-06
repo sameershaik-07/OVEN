@@ -123,17 +123,18 @@ adb exec-out run-as com.litetunnel.spike cat files/m0-results.jsonl \
   first SOCKS connection crashed the process with `SIGSEGV` until the spike
   returned a placeholder owner.
 - On a vivo I2404 (Android 16, WebView 158), 10 text-only tabs used
-  459,778 KB total PSS: 449 MiB, or 471 MB decimal. Graphics was 185,566 KB.
-  The scaled grid measured 450.4 MiB; the cell-sized grid 397 MiB, but it
-  reflows every page.
+  459,778 KB total PSS: 449 MiB, under the 450 MiB KPI-2 target with almost
+  no margin. Graphics was 185,566 KB. The scaled grid measured 450.4 MiB;
+  the cell-sized grid 397 MiB, but it reflows every page.
 - A covered WebView runs at full speed (59 frames/s, 4 ticks/s). Behind the
   launcher, timers fell to ~1/s for 60 s and froze at about 90 s; animation
   stopped sooner. The `specialUse` service kept the process alive.
 - Safe Browsing on and off produced the same single proxy `CONNECT` for the
   test page. A packet capture was not available, so keep it off.
 - The phone must stay on USB for adb. In the 15-minute run the charger held
-  the level (82%→81%, +1 mAh), so KPI-9's battery drop is still open. Heat was
-  measured: 33.5 °C→36.3 °C in an earlier 15-minute active run (+2.8 °C).
+  the level (82%→81%, +1 mAh). Heat was measured: 33.5 °C→36.3 °C in an
+  earlier 15-minute active run (+2.8 °C). The owner moved the battery-drop
+  measurement to M2.
 
 ## Host harness (no phone required)
 

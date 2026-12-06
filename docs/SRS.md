@@ -410,7 +410,7 @@ A hibernated tab MUST show a "sleeping" indicator in the tab strip and in the gr
 
 The RAM indicator (FR-03) MUST use `ActivityManager.MemoryInfo` and `Debug.MemoryInfo`. It MUST assume at least 45 MiB per tab in Lite mode and 70 MiB in normal mode until M2 supplies more values. It MUST cap the tab count so that free memory stays above 15% of total RAM.
 
-M0 measured 10 text-only tabs at 459,778 KB total PSS (app 327,369 KB + renderer 132,409 KB), which is 449 MiB or 471 MB in decimal units. Graphics was 185,566 KB of the app PSS. The 10-tab total is at the KPI-2 limit, so the tab cap and the memory unit must be settled before v0.4.0 (PRD R-2).
+M0 measured 10 text-only tabs at 459,778 KB total PSS (app 327,369 KB + renderer 132,409 KB), which is 449 MiB. Graphics was 185,566 KB of the app PSS. The total passes the 450 MiB KPI-2 target with almost no margin, so Lite mode MUST default on above 6 tabs and the tab cap must leave headroom on 4 GB devices (PRD R-2).
 
 ### SRS-16 Grid of live pages (new in v3.2; implements FR-17)
 

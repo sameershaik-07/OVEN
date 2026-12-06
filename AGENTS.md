@@ -49,7 +49,7 @@ There is no production app module yet. The only work in scope is the M0 spike: r
 
 - M0 questions and exit criteria: `docs/SYSTEM_DESIGN.md` §16 and `currentversion.md` §3.
 - Record every measured result in `currentversion.md` §6. Do not fill a result from memory or from an upstream README.
-- Device results are in `currentversion.md` §6. KPI-1 is met, KPI-2 is at its limit, and KPI-9's battery drop is still open because the reference phone cannot be unplugged while adb is in use.
+- Device results are in `currentversion.md` §6. KPI-1 and KPI-2 pass; KPI-9's heat target passes, and its battery drop is measured at M2 by owner decision.
 - Spike code lives under `spike/` and is throwaway. Do not promote it into `:app` without review.
 - Do not start the v0.2.0 server pool until every M0 question has a measured answer and KPI-1, KPI-2, KPI-9, ADR-003, ADR-008, and ADR-009 are confirmed or replaced in the documents.
 

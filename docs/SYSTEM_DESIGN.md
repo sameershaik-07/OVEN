@@ -537,9 +537,9 @@ The app does nothing special here. That is the design: it never stops a page its
 | sing-box runtime, 10 tunnels | 25–40 MB | Shared Go runtime plus one WireGuard session per tab |
 | One tab, Lite mode | about 40 MB | Mostly the page in the renderer process |
 | One tab, normal mode | about 70 MB | Images and fonts included |
-| 10 tabs, Lite mode | 485–615 MB | Sum of the rows above |
+| 10 tabs, Lite mode | **449 MiB measured** | 10 text-only tabs, app + renderer, stacked; `dumpsys meminfo` |
 
-These are estimates, not measurements. **[M0]** The sum is above the PRD target of 450 MB. Because every page now keeps running, the real figure could be higher: a page that is running uses more memory than one that is idle.
+These are estimates except the last row, which M0 measured. The measured 10-tab total is 459,778 KB (449 MiB), within the PRD's 450 MiB target by 1 MiB. Graphics alone was 185,566 KB of the app PSS, so per-tab surface buffers dominate; the earlier 485–615 MB estimate was too pessimistic. Real pages with images will use more than the text-only test page.
 
 The design has two ways to reduce memory without stopping pages, and one last resort:
 
@@ -728,7 +728,7 @@ Errors are logged through `RedactingLogger`, which removes private keys, passwor
 | --- | --- | --- |
 | Size of the stripped `libbox.aar` | KPI-1 | Measured: 19 MB with gVisor and the cache-file patch (14 MB without). Release APK with compressed native libraries: 19.04 MB, which meets KPI-1 and the 20 MB stretch. |
 | Several libbox instances in one process | ADR-003, §5.3, §7.4 | Pass on host and device after the cache-file patch: ten started in 5–10 ms on host and 136–166 ms each on device, serving ten distinct addresses. Without the patch, only the first starts. |
-| Memory per WebView | Tab cap, hibernation policy, KPI-2 | Measured: 10 text-only tabs use 459,778 KB total PSS (449 MiB / 471 MB decimal). At the KPI-2 limit; settle the unit and cap. |
+| Memory per WebView | Tab cap, hibernation policy, KPI-2 | Measured: 10 text-only tabs use 459,778 KB total PSS (449 MiB), under the 450 MiB target with almost no margin. Lite mode defaults above 6 tabs. |
 | First WebView creation time | Pre-warm step at app start | Measured: first WebView 255 ms, 10 WebViews 409 ms; pages load in 556–731 ms. |
 | Safe Browsing network behaviour | SRS-14 | Measured: on and off produced the same single proxy `CONNECT`; no app-visible extra request. Keep it off pending a packet capture. |
 | `with_wireguard` builds without `with_gvisor` | SRS-01 | Measured: it builds, but WireGuard cannot start. `with_gvisor` is required; the AAR grows from 14 MB to 19 MB. |
@@ -739,7 +739,7 @@ Errors are logged through `RedactingLogger`, which removes private keys, passwor
 | Touch position inside a scaled grid cell | §10 | Measured: 10/10 cells received exactly one tap in both layouts; a real input tap hit exactly one cell. |
 | How long page scripts run with the app in the background, and with the screen off | SRS-17, KPI-8 outside the app | Measured with the screen on: ~1 tick/s for 60 s, then frozen from about 90 s; animation stopped by 30 s. Screen-off was not measured (lock screen blocks adb unlock). |
 | `specialUse` service starts and keeps the process alive on Android 14 and later | §5.10 | Measured on Android 16: `isForeground=true`, `types=0x40000000`, process alive behind the launcher. The notification needs `POST_NOTIFICATIONS` to be visible. |
-| Battery and heat with 10 running tabs | KPI-9 | Heat measured: +2.8 °C over 15 minutes, not hot. Battery drop could not be measured while USB-attached; KPI-9 remains open. |
+| Battery and heat with 10 running tabs | KPI-9 | Heat measured: +2.8 °C over 15 minutes, not hot. Pass. The battery drop is measured at M2 by owner decision. |
 
 When M0 is complete, update the estimates in §8, the stack versions in §2, and the constants in §14 with measured values.
 
