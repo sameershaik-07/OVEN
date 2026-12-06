@@ -24,9 +24,9 @@ This file tells AI coding agents and human contributors how to work in this repo
 | Order | File | What it answers |
 | --- | --- | --- |
 | 1 | `currentversion.md` | What is being built now, and what is finished |
-| 2 | `docs/PRD.md` (v3.3) | What the product must do. FR IDs, KPIs, milestones, risks |
-| 3 | `docs/SRS.md` (v3.3) | Exact required behaviour. SRS, SEC, and AC IDs, schemas, error taxonomy |
-| 4 | `docs/SYSTEM_DESIGN.md` (v1.2) | Packages, components, sequences, constants, testing strategy |
+| 2 | `docs/PRD.md` (v3.5) | What the product must do. FR IDs, KPIs, milestones, risks |
+| 3 | `docs/SRS.md` (v3.5) | Exact required behaviour. SRS, SEC, and AC IDs, schemas, error taxonomy |
+| 4 | `docs/SYSTEM_DESIGN.md` (v1.4) | Packages, components, sequences, constants, testing strategy |
 | 5 | `DESIGN.md` | Visual style for every UI surface |
 
 The documents are the source of truth, in that order of specificity. Code follows the documents.

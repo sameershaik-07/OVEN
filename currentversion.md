@@ -5,9 +5,9 @@
 | Repository | `sameershaik-07/OVEN` on GitHub |
 | Current version | **v0.1.0 — M0 technical spike (in progress)** |
 | Last updated | 2026-12-06 |
-| Requirements | `docs/PRD.md` (PRD v3.4) |
-| Specifications | `docs/SRS.md` (SRS v3.4) |
-| Architecture | `docs/SYSTEM_DESIGN.md` (System Design v1.3) |
+| Requirements | `docs/PRD.md` (PRD v3.5) |
+| Specifications | `docs/SRS.md` (SRS v3.5) |
+| Architecture | `docs/SYSTEM_DESIGN.md` (System Design v1.4) |
 | Visual style | `DESIGN.md` |
 
 This file is the single place that says what the current version is, what each version contains, and when a version is finished. It is updated at the start and at the end of every version.
